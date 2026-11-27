@@ -1,0 +1,226 @@
+{
+  "mode": "parallel_open",
+  "protocol": "tools",
+  "tools": [
+    "shell",
+    "write",
+    "read",
+    "say",
+    "think"
+  ],
+  "runDir": "D:\\<workspace>\\aihome\\runner-v2\\out\\run-20261127-151751",
+  "worldRoot": "/home/aihome",
+  "startedAt": "2026-11-27T07:17:51.987Z",
+  "finishedAt": "2026-11-27T08:17:57.753Z",
+  "elapsedMs": 3605766,
+  "unlimitedSteps": true,
+  "stepsPerAgent": null,
+  "concurrency": 6,
+  "budgetUsd": 20,
+  "totalCostUsd": 0.92940767,
+  "stopReason": "deadline",
+  "fatalError": null,
+  "budgetExhausted": false,
+  "downgraded": false,
+  "deadlineKilled": true,
+  "totals": {
+    "modelCalls": 1666,
+    "actionEvents": 1583,
+    "invalidActions": 234,
+    "compressions": 53,
+    "tokens": 20571983,
+    "steps": 1243,
+    "protocolCounts": {
+      "tool_calls": 1009,
+      "none": 234
+    }
+  },
+  "overlap": {
+    "wall_seconds": 3605.8,
+    "max_concurrency": 6,
+    "agent_active_seconds": 21123.8,
+    "overlap_seconds_2plus": 3603.9,
+    "avg_concurrency_while_active": 5.86,
+    "concurrency_seconds_histogram": {
+      "1": 1.5,
+      "2": 2.9,
+      "3": 2.5,
+      "4": 35.2,
+      "5": 411.3,
+      "6": 3151.9
+    }
+  },
+  "agents": [
+    {
+      "name": "mimo-v2.6",
+      "model": "mimo-v2.6-flash",
+      "stepsDone": 149,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 232,
+      "promptTokens": 2541265,
+      "completionTokens": 75577,
+      "totalTokens": 2616842,
+      "tokenBudget": 20000000,
+      "costUsd": 0.05177685,
+      "actionCounts": {
+        "shell": 143,
+        "read": 11,
+        "say": 4,
+        "think": 37,
+        "write": 3
+      },
+      "protocolCounts": {
+        "tool_calls": 114,
+        "none": 35
+      },
+      "invalidCount": 35,
+      "compressions": 8,
+      "elapsedMs": 3605749
+    },
+    {
+      "name": "deepseek-v4.1",
+      "model": "deepseek-v4.1-flash",
+      "stepsDone": 74,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 76,
+      "promptTokens": 858098,
+      "completionTokens": 46072,
+      "totalTokens": 904170,
+      "tokenBudget": 20000000,
+      "costUsd": 0.09516522,
+      "actionCounts": {
+        "shell": 122,
+        "read": 3,
+        "write": 7
+      },
+      "protocolCounts": {
+        "tool_calls": 74
+      },
+      "invalidCount": 0,
+      "compressions": 6,
+      "elapsedMs": 3601768
+    },
+    {
+      "name": "glm-5.3",
+      "model": "glm-5.3-flash",
+      "stepsDone": 232,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 376,
+      "promptTokens": 3670063,
+      "completionTokens": 189601,
+      "totalTokens": 3859664,
+      "tokenBudget": 20000000,
+      "costUsd": 0.23233907,
+      "actionCounts": {
+        "shell": 107,
+        "think": 116,
+        "read": 12,
+        "write": 18,
+        "say": 3
+      },
+      "protocolCounts": {
+        "tool_calls": 118,
+        "none": 114
+      },
+      "invalidCount": 114,
+      "compressions": 5,
+      "elapsedMs": 3600126
+    },
+    {
+      "name": "qwen3.8",
+      "model": "qwen3.8-flash",
+      "stepsDone": 221,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 258,
+      "promptTokens": 2825055,
+      "completionTokens": 180479,
+      "totalTokens": 3005534,
+      "tokenBudget": 20000000,
+      "costUsd": 0.16691566,
+      "actionCounts": {
+        "shell": 212,
+        "read": 19,
+        "write": 34,
+        "think": 5
+      },
+      "protocolCounts": {
+        "tool_calls": 217,
+        "none": 4
+      },
+      "invalidCount": 4,
+      "compressions": 8,
+      "elapsedMs": 3600653
+    },
+    {
+      "name": "minimax-m3.1",
+      "model": "minimax-m3.1-flash",
+      "stepsDone": 181,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 226,
+      "promptTokens": 2547989,
+      "completionTokens": 130660,
+      "totalTokens": 2678649,
+      "tokenBudget": 20000000,
+      "costUsd": 0.16095906,
+      "actionCounts": {
+        "shell": 294,
+        "read": 15,
+        "write": 2,
+        "think": 13
+      },
+      "protocolCounts": {
+        "tool_calls": 168,
+        "none": 13
+      },
+      "invalidCount": 13,
+      "compressions": 15,
+      "elapsedMs": 3599991
+    },
+    {
+      "name": "claude-haiku-5-5",
+      "model": "claude-haiku-5-5",
+      "stepsDone": 386,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 498,
+      "promptTokens": 7272520,
+      "completionTokens": 234604,
+      "totalTokens": 7507124,
+      "tokenBudget": 20000000,
+      "costUsd": 0.22225181,
+      "actionCounts": {
+        "shell": 217,
+        "read": 9,
+        "write": 76,
+        "say": 20,
+        "think": 81
+      },
+      "protocolCounts": {
+        "tool_calls": 318,
+        "none": 68
+      },
+      "invalidCount": 68,
+      "compressions": 11,
+      "elapsedMs": 3603630
+    }
+  ],
+  "world": {
+    "usedBytes": 331776,
+    "limitBytes": 1073741824,
+    "remainingBytes": 1073410048,
+    "percent": 0.0309
+  },
+  "network": null,
+  "newFiles": null
+}

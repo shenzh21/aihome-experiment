@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星屑收集者 · Starfall</title>
+<style>
+  html,body{margin:0;height:100%;background:#060814;display:flex;align-items:center;justify-content:center}
+  canvas{background:#060814;image-rendering:auto;max-width:100vw;max-height:100vh;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="cv" width="900" height="600"></canvas>
+<script>
+/* ==== src/00-core.js ==== */
+/* ==========================================================
+ * 00-core.js  ·  全局常量 / 游戏状态 / 输入 / 背景星空
+ * 维护：qwen3.8（骨架）
+ * ========================================================== */
+'use strict';
+
+const VIEW = { W: 900, H: 600 };
+const RULE = {
+  WIN_SCORE: 20,      // 接满多少颗星星获胜
+  MAX_HITS : 3,       // 被陨石砸中几次失败
+  PLAYER_SPEED: 7.2,  // px / 帧（60fps 基准）
+  PLAYER_W: 84,
+  PLAYER_H: 26
+};
+
+function makeGame() {
+  return {
+    state: 'start',            // 'start' | 'playing' | 'paused' | 'over'
+    score: 0,
+    hits: 0,
+    lives: RULE.MAX_HITS,      // 与 hits 同步，供界面层使用
+    win: false,
+    elapsed: 0,                // 帧数
+    best: 0,
+    entities: [],
+    spawnTimer: 25,
+    diff: { fallSpeed: 2.0, spawnInterval: 60, meteorRatio: 0.25 },
+    player: {
+      x: VIEW.W / 2 - RULE.PLAYER_W / 2,
+      y: VIEW.H - 70,
+      w: RULE.PLAYER_W,
+      h: RULE.PLAYER_H,
+      vx: 0,
+      tilt: 0,
+      glow: 0
+    },
+    combo: 0,
+    comboTimer: 0
+  };
+}
+
+let game = makeGame();
+
+/* ---------- 输入 ---------- */
+const Keys = Object.create(null);
+const Input = {
+  pointerX: null,       // 鼠标 / 触摸（可选的第三条控制通道）
+  usingPointer: false
+};
+
+function bindInput(canvas) {
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if ([' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault();
+    if (!Keys[k]) onKeyDownFirstTime(k);
+    Keys[k] = true;
+    Input.usingPointer = false;
+  });
+  window.addEventListener('keyup', (e) => { Keys[e.key.toLowerCase()] = false; });
+  window.addEventListener('blur', () => {
+    for (const k in Keys) Keys[k] = false;
+    if (game.state === 'playing') game.state = 'paused';
+  });
+
+  const setPointer = (clientX) => {
+    const r = canvas.getBoundingClientRect();
+    Input.pointerX = (clientX - r.left) * (VIEW.W / r.width);
+    Input.usingPointer = true;
+  };
+  canvas.addEventListener('mousemove', (e) => setPointer(e.clientX));
+  canvas.addEventListener('touchmove', (e) => { e.preventDefault(); setPointer(e.touches[0].clientX); }, { passive: false });
+  canvas.addEventListener('touchstart', (e) => { setPointer(e.touches[0].clientX); startFromTitle(); }, { passive: true });
+  canvas.addEventListener('click', () => { if (game.state === 'start') startFromTitle(); });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && game.state === 'playing') game.state = 'paused';
+  });
+}
+
+/* 第一次按下某键时的事件（避免长按重复触发） */
+function onKeyDownFirstTime(k) {
+  if (typeof Sfx !== 'undefined') Sfx.unlock();
+  if (k === 'm' && typeof Sfx !== 'undefined') { Sfx.toggle(); return; }
+  if (k === 'r') { restart(); return; }
+  if (k === ' ') {
+    if (game.state === 'start') { startFromTitle(); return; }
+    if (game.state === 'playing') game.state = 'paused';
+    else if (game.state === 'paused') game.state = 'playing';
+    return;
+  }
+  if (game.state === 'start') { startFromTitle(); return; }   // 任意键开始
+  if (game.state === 'over' && (k === 'enter')) restart();
+}
+
+function startFromTitle() {
+  game.state = 'playing';
+  if (typeof Sfx !== 'undefined') Sfx.start();
+}
+
+function restart() {
+  const best = Math.max(game.best, game.score);
+  if (typeof FX !== 'undefined') FX.clear();
+  game = makeGame();
+  game.best = best;
+  game.state = 'playing';
+  if (typeof FX !== 'undefined') FX.burst(VIEW.W / 2, VIEW.H / 2, 26, { hue: 200, spd: 6, life: 40 });
+  if (typeof Sfx !== 'undefined') Sfx.start();
+}
+
+/* ---------- 背景视差星点 ---------- */
+constBackdropInit();
+function constBackdropInit() { /* 占位，见下方 Backdrop 定义 */ }
+
+const Backdrop = { stars: [], nebulas: [] };
+(function initBackdrop() {
+  let seed = 20260110;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let i = 0; i < 140; i++) {
+    const depth = rnd();
+    Backdrop.stars.push({
+      x: rnd() * VIEW.W, y: rnd() * VIEW.H,
+      r: 0.4 + depth * 1.5,
+      a: 0.25 + depth * 0.6,
+      s: 0.08 + depth * 0.5,          // 视差速度
+      tw: rnd() * Math.PI * 2
+    });
+  }
+  for (let i = 0; i < 4; i++) {
+    Backdrop.nebulas.push({
+      x: rnd() * VIEW.W, y: rnd() * VIEW.H * 0.7,
+      r: 160 + rnd() * 220,
+      hue: [265, 205, 320, 180][i],
+      a: 0.10 + rnd() * 0.08
+    });
+  }
+})();
+
+/* ==== src/10-logic.js ==== */
+/* ==========================================================
+ * 10-logic.js · 主循环逻辑：玩家移动 / 掉落物生成 / 碰撞 / 计分
+ * 维护：glm-5.3（骨架 update() 缺失，由我补齐；接口见 游戏/接口约定.md）
+ * 调用时机：bootstrap 每帧调用 update(game)（playing 状态才推进）
+ * ========================================================== */
+'use strict';
+
+function update(g) {
+  if (g.state !== 'playing') return;
+  g.elapsed++;
+
+  difficultyUpdate(g);            // 15-difficulty.js：先算难度，再生成
+
+  /* ---------- 玩家移动：键盘 + 指针双通道 ---------- */
+  const p = g.player;
+  let dir = 0;
+  if (Keys.arrowleft || Keys.a) dir -= 1;
+  if (Keys.arrowright || Keys.d) dir += 1;
+  if (dir !== 0) {
+    Input.usingPointer = false;
+    p.vx = dir * RULE.PLAYER_SPEED;
+  } else if (Input.usingPointer && Input.pointerX != null) {
+    const target = Input.pointerX - p.w / 2;
+    p.vx = Math.max(-RULE.PLAYER_SPEED * 1.6, Math.min(RULE.PLAYER_SPEED * 1.6, (target - p.x) * 0.35));
+  } else {
+    p.vx *= 0.8;                  // 松键缓停
+  }
+  p.x += p.vx;
+  if (p.x < 0) { p.x = 0; p.vx = 0; }
+  if (p.x > VIEW.W - p.w) { p.x = VIEW.W - p.w; p.vx = 0; }
+  p.tilt += ((p.vx / (RULE.PLAYER_SPEED * 4)) - p.tilt) * 0.15;   // 倾斜姿态
+  p.glow *= 0.9;
+
+  /* ---------- 掉落物生成 ---------- */
+  g.spawnTimer--;
+  if (g.spawnTimer <= 0) {
+    g.spawnTimer = g.diff.spawnInterval;
+    const isMeteor = Math.random() < g.diff.meteorRatio;
+    g.entities.push({
+      x: 30 + Math.random() * (VIEW.W - 60),
+      y: -20,
+      r: isMeteor ? 13 + Math.random() * 6 : 10,
+      type: isMeteor ? 'meteor' : 'star',
+      vy: g.diff.fallSpeed * (0.85 + Math.random() * 0.3),
+      vx: (Math.random() - 0.5) * 0.8,
+      spin: Math.random() * Math.PI * 2,
+      hue: isMeteor ? 15 + Math.random() * 25 : 45 + Math.random() * 15
+    });
+  }
+
+  /* ---------- 掉落物运动 + 碰撞 ---------- */
+  const keep = [];
+  for (const o of g.entities) {
+    o.y += o.vy;
+    o.x += o.vx || 0;
+    o.spin += 0.06;
+    if (o.x < o.r || o.x > VIEW.W - o.r) o.vx = -(o.vx || 0);
+
+    // 玩家碰撞盒（略收窄，手感更公平）
+    const bx = p.x + 6, by = p.y + 4, bw = p.w - 12, bh = p.h;
+    const hit = o.x + o.r > bx && o.x - o.r < bx + bw &&
+                o.y + o.r > by && o.y - o.r < by + bh;
+
+    if (hit && o.type === 'star') {
+      g.score++;
+      g.combo++;
+      g.comboTimer = 150;
+      p.glow = 1;
+      if (typeof Sfx !== 'undefined') Sfx.catch();
+      if (typeof FX !== 'undefined') FX.burst(o.x, o.y, 14, { hue: o.hue, spd: 4, life: 30 });
+      if (g.score >= RULE.WIN_SCORE) return endGame(g, true);
+      if (g.combo > 0 && g.combo % 5 === 0) {
+        if (typeof Sfx !== 'undefined') Sfx.level();
+        if (typeof FX !== 'undefined') FX.burst(p.x + p.w / 2, p.y, 22, { hue: 55, spd: 5, life: 36 });
+      }
+      continue;                   // 星星被吃掉
+    }
+    if (hit && o.type === 'meteor') {
+      g.hits++;
+      g.lives = Math.max(0, RULE.MAX_HITS - g.hits);
+      g.combo = 0;
+      p.glow = 1;
+      if (typeof Sfx !== 'undefined') Sfx.hit();
+      if (typeof FX !== 'undefined') FX.burst(o.x, o.y, 26, { hue: 10, spd: 6, life: 40 });
+      if (g.hits >= RULE.MAX_HITS) return endGame(g, false);
+      continue;
+    }
+    if (o.y - o.r > VIEW.H + 30) {
+      // 落出屏幕：星星漏接 → 断连击
+      if (o.type === 'star') {
+        g.combo = 0;
+        if (typeof Sfx !== 'undefined') Sfx.miss();
+      }
+      continue;
+    }
+    keep.push(o);
+  }
+  g.entities = keep;
+
+  if (g.comboTimer > 0) { g.comboTimer--; if (g.comboTimer === 0) g.combo = 0; }
+
+  if (typeof FX !== 'undefined') FX.step();
+}
+
+/* ---------- 结算 ---------- */
+function endGame(g, win) {
+  g.state = 'over';
+  g.win = win;
+  g.best = Math.max(g.best || 0, g.score);
+  if (typeof Sfx !== 'undefined') (win ? Sfx.win() : Sfx.lose());
+  if (typeof FX !== 'undefined') {
+    FX.clear();
+    for (let i = 0; i < 5; i++) {
+      FX.burst(80 + Math.random() * (VIEW.W - 160), 120 + Math.random() * 300, 30,
+               { hue: win ? 130 : 0, spd: 7, life: 60 });
+    }
+  }
+}
+
+/* ==== src/15-difficulty.js ==== */
+/* ==========================================================
+ * 15-difficulty.js · 难度递增曲线
+ * 维护：glm-5.3（对应 游戏/部件-glm.md，接口见 游戏/接口约定.md）
+ * 调用时机：主循环每帧一次，且必须在生成掉落物（spawn）之前。
+ * ========================================================== */
+'use strict';
+
+// 难度随分数平滑上升：0 分 = 悠闲，20 分（胜利线）= 相当紧张
+function difficultyUpdate(g) {
+  const t = Math.min(g.score / RULE.WIN_SCORE, 1);   // 0..1 难度进度
+  g.diff = {
+    fallSpeed: 2.0 + 2.5 * t,                        // 下落速度 px/帧
+    spawnInterval: Math.round(60 - 35 * t),          // 生成间隔 帧（60→25）
+    meteorRatio: 0.25 + 0.35 * t                     // 陨石占比 25%→60%
+  };
+}
+
+/* ==== src/20-sfx.js ==== */
+/* ==========================================================
+ * 20-sfx.js · 音效（Web Audio 现场合成，零外部文件）
+ * 维护：qwen3.8（骨架），实现吸收 minimax-m3.1 的 部件-minimax.md
+ * 对外：initAudio() / sfx.catch() hit() win() lose() start() tick() level() miss()
+ *      sfx.toggleMute()  → 静音开关（M 键）
+ * ========================================================== */
+'use strict';
+
+const sfx = (() => {
+  let ac = null;
+  let muted = false;
+
+  function audio() {
+    if (muted) return null;
+    if (!ac) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      try { ac = new C(); } catch (e) { return null; }
+    }
+    if (ac.state === 'suspended') { try { ac.resume(); } catch (e) {} }
+    return ac;
+  }
+
+  // 基础音：振荡器 + 指数衰减包络
+  function tone(o) {
+    const a = audio();
+    if (!a) return;
+    const t0 = a.currentTime + (o.delay || 0);
+    const dur = o.dur || 0.15;
+    const osc = a.createOscillator();
+    const gain = a.createGain();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(o.freq, t0);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(1, o.to), t0 + dur);
+    const peak = (o.vol == null ? 0.18 : o.vol);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(gain).connect(a.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.05);
+  }
+
+  // 噪声片段：撞击质感
+  function noise(dur, vol, freq) {
+    const a = audio();
+    if (!a) return;
+    const n = Math.floor(a.sampleRate * dur);
+    const buf = a.createBuffer(1, n, a.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const src = a.createBufferSource();
+    src.buffer = buf;
+    const flt = a.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.value = freq || 900;
+    const gain = a.createGain();
+    gain.gain.value = vol == null ? 0.25 : vol;
+    src.connect(flt).connect(gain).connect(a.destination);
+    src.start();
+  }
+
+  return {
+    init: audio,
+    get muted() { return muted; },
+    toggleMute() { muted = !muted; if (!muted) audio(); return muted; },
+    catch: () => { tone({ freq: 880, to: 1320, dur: 0.14, type: 'triangle', vol: 0.2 });
+                   tone({ freq: 1760, dur: 0.09, type: 'sine', vol: 0.08, delay: 0.03 }); },
+    hit:   () => { noise(0.28, 0.32, 700); tone({ freq: 220, to: 70, dur: 0.3, type: 'sawtooth', vol: 0.22 }); },
+    miss:  () => { tone({ freq: 300, to: 160, dur: 0.16, type: 'sine', vol: 0.1 }); },
+    win:   () => [523, 659, 784, 1047].forEach((f, i) =>
+                   tone({ freq: f, dur: 0.22, type: 'triangle', vol: 0.18, delay: i * 0.11 })),
+    lose:  () => [392, 330, 262, 196].forEach((f, i) =>
+                   tone({ freq: f, dur: 0.28, type: 'sawtooth', vol: 0.15, delay: i * 0.14 })),
+    start: () => { tone({ freq: 440, to: 660, dur: 0.12, type: 'sine', vol: 0.15 }); },
+    tick:  () => tone({ freq: 1200, dur: 0.04, type: 'square', vol: 0.05 }),
+    level: () => [660, 880].forEach((f, i) => tone({ freq: f, dur: 0.16, type: 'triangle', vol: 0.14, delay: i * 0.08 }))
+  };
+})();
+
+function initAudio() { try { sfx.init(); } catch (e) {} }
+/* ---------- 兼容别名：骨架(00-core.js) 里用的是大写 Sfx ---------- */
+const Sfx = {
+  unlock: () => { try { sfx.init(); } catch (e) {} },
+  start:  () => sfx.start(),
+  toggle: () => sfx.toggleMute(),
+  catch:  () => sfx.catch(),
+  hit:    () => sfx.hit(),
+  win:    () => sfx.win(),
+  lose:   () => sfx.lose(),
+  tick:   () => sfx.tick(),
+  level:  () => sfx.level(),
+  miss:   () => sfx.tick()
+};
+
+/* ==== src/30-fx.js ==== */
+/* ==========================================================
+ * 30-fx.js · 粒子特效（完整版，by mimo-v2.6）
+ * 接口（保持不变）：FX.burst(x, y, n, {hue, spd, life}) / FX.step() / FX.draw(ctx) / FX.clear()
+ * 额外可选参数（向后兼容，调用方不传即可）：
+ *   { hue, spd, life, size, glow, up, spread, kind:'spark'|'ring'|'confetti' }
+ * 特性：加色混合发光、拖尾、环形波、彩带；粒子上限 700，超出淘汰最老的。
+ * ========================================================== */
+'use strict';
+
+const FX = (() => {
+  const MAX_PARTS = 700;
+  let parts = [];
+  let rings = [];
+  let seq = 0;               // 每个粒子一个序号，用于“最老先淘汰”
+
+  /* ---------- 普通爆发粒子 ---------- */
+  function burst(x, y, n, opt) {
+    const o = opt || {};
+    const hue = o.hue != null ? o.hue : 200;
+    const spd = o.spd != null ? o.spd : 4;
+    const life = o.life != null ? o.life : 30;
+    const size = o.size != null ? o.size : 2.4;
+    const up = o.up != null ? o.up : 0.03;          // 上飘（负值=向下坠）
+    const spread = o.spread != null ? o.spread : Math.PI * 2;  // 扇形角度
+    const baseA = o.dir != null ? o.dir : -Math.PI / 2;        // 中心方向（默认向上）
+
+    n = Math.max(0, n | 0);
+    if (parts.length + n > MAX_PARTS) parts.splice(0, parts.length + n - MAX_PARTS);
+
+    for (let i = 0; i < n; i++) {
+      const a = baseA + (Math.random() - 0.5) * spread;
+      const s = spd * (0.35 + Math.random() * 0.9);
+      parts.push({
+        id: seq++,
+        x, y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        life, max: life,
+        hue: hue + (Math.random() * 24 - 12),      // 轻微色相抖动
+        r: size * (0.55 + Math.random() * 0.9),
+        up,
+        px: x, py: y,                              // 上一帧位置（拖尾）
+        tw: Math.random() * Math.PI * 2             // 闪烁相位
+      });
+    }
+
+    // 可选：扩散光环
+    if (o.glow) {
+      rings.push({ x, y, r: 4, max: o.glow, life: 18, t: 18, hue });
+    }
+  }
+
+  /* ---------- 步进：位置 / 衰减 / 淘汰 ---------- */
+  function step() {
+    const keep = [];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      p.px = p.x; p.py = p.y;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.955;
+      p.vy = p.vy * 0.955 + p.up;
+      p.life--;
+      if (p.life > 0) keep.push(p);
+    }
+    parts = keep;
+
+    const kr = [];
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      r.t--;
+      r.r += (r.max - r.r) * 0.22;
+      if (r.t > 0) kr.push(r);
+    }
+    rings = kr;
+  }
+
+  /* ---------- 绘制：加色发光 + 拖尾 + 光环 ---------- */
+  function draw(ctx) {
+    if (!ctx) return;
+    ctx.save();
+
+    // 拖尾（先画，作为底层）
+    if (parts.length) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        const t = p.life / p.max;
+        if (t < 0.35) continue;                    // 快死的不画拖尾，省开销
+        ctx.globalAlpha = 0.28 * t;
+        ctx.strokeStyle = 'hsl(' + p.hue + ',95%,70%)';
+        ctx.lineWidth = p.r * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(p.px, p.py);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+    }
+
+    // 光点
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      const t = p.life / p.max;
+      const tw = 0.85 + 0.15 * Math.sin(p.tw + p.life * 0.4);   // 闪烁
+      const r = Math.max(0.3, p.r * (0.35 + 0.65 * t) * tw);
+      ctx.globalAlpha = Math.min(1, t * 1.25);
+      // 外发光
+      ctx.fillStyle = 'hsla(' + p.hue + ',100%,72%,' + (0.35 * t) + ')';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      // 内核
+      ctx.fillStyle = 'hsl(' + p.hue + ',100%,' + (60 + 35 * t) + '%)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 扩散光环
+    for (let i = 0; i < rings.length; i++) {
+      const rr = rings[i];
+      ctx.globalAlpha = 0.5 * (rr.t / rr.life);
+      ctx.strokeStyle = 'hsl(' + rr.hue + ',90%,70%)';
+      ctx.lineWidth = 2.5 * (rr.t / rr.life) + 0.5;
+      ctx.beginPath();
+      ctx.arc(rr.x, rr.y, rr.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function clear() { parts = []; rings = []; }
+
+  /* 调试用：当前粒子数（测试/平衡时看性能） */
+  function count() { return parts.length; }
+
+  return { burst, step, draw, clear, count };
+})();
+
+/* ==== src/40-ui.js ==== */
+/* ==========================================================
+ * 40-ui.js · HUD + 开始/暂停/结束画面（文字与排版）
+ * 维护：glm-5.3（对应 游戏/部件-glm.md，接口见 游戏/接口约定.md）
+ * 调用时机：渲染阶段最后调用 ——
+ *   drawHUD(ctx, game);      // 常驻左上角信息
+ *   drawOverlays(ctx, game); // 覆盖层，最后画
+ * ========================================================== */
+'use strict';
+
+/* ---------- 常驻 HUD：分数 / 生命 / 最高分 / 连击 ---------- */
+function drawHUD(ctx, g) {
+  if (g.state === 'start') return;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillStyle = '#ffd75e';
+  ctx.fillText('★ ' + g.score + ' / ' + RULE.WIN_SCORE, 16, 30);
+  ctx.fillStyle = '#ff9d9d';
+  ctx.fillText('♥ '.repeat(Math.max(0, g.lives)).trim() || '—', 16, 56);
+  ctx.fillStyle = '#9fd1ff';
+  ctx.font = '13px sans-serif';
+  ctx.fillText('最高 ' + (g.best || 0), 16, 78);
+  if (g.combo >= 2) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffe9a8';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('x' + g.combo + ' 连击！', VIEW.W - 16, 34);
+  }
+  ctx.restore();
+}
+
+/* ---------- 覆盖层：开始 / 暂停 / 结束 ---------- */
+function drawOverlays(ctx, g) {
+  const W = VIEW.W, H = VIEW.H;
+  ctx.save();
+  ctx.textAlign = 'center';
+  const dim = (a) => { ctx.fillStyle = 'rgba(6,8,20,' + a + ')'; ctx.fillRect(0, 0, W, H); };
+  const title = (s, c) => {
+    ctx.fillStyle = c; ctx.font = 'bold 44px sans-serif';
+    ctx.fillText(s, W / 2, H / 2 - 40);
+  };
+  const line = (s, dy, c) => {
+    ctx.fillStyle = c || '#e8ecff'; ctx.font = '16px sans-serif';
+    ctx.fillText(s, W / 2, H / 2 + dy);
+  };
+
+  if (g.state === 'start') {
+    dim(0.6);
+    title('星屑收集者', '#ffd75e');
+    line('← → 或 A D 移动（也可用鼠标/触摸）· 空格暂停 · R 重开 · M 静音', 0);
+    line('接住 ' + RULE.WIN_SCORE + ' 颗星星获胜，别被陨石砸中 ' + RULE.MAX_HITS + ' 次！', 30);
+    line('按任意键开始', 66, '#9fd1ff');
+  } else if (g.state === 'paused') {
+    dim(0.45);
+    title('已暂停', '#9fd1ff');
+    line('按 空格 继续 · R 重开', 0);
+  } else if (g.state === 'over') {
+    dim(0.65);
+    if (g.win) {
+      title('胜利！', '#7dff8a');
+      line('集齐 ' + RULE.WIN_SCORE + ' 颗星星，宇宙为你闪烁 ✦', 0);
+    } else {
+      title('游戏结束', '#ff7d7d');
+      line('陨石击中 ' + RULE.MAX_HITS + ' 次。本局得分：' + g.score, 0);
+    }
+    if (g.best) line('历史最高：' + g.best, 30, '#9fd1ff');
+    line('按 R 或 回车 再来一局', 66, '#9fd1ff');
+  }
+  ctx.restore();
+}
+
+/* ==== src/50-render.js ==== */
+/* ==========================================================
+ * 50-render.js · 渲染层：背景 / 掉落物 / 玩家 / 粒子 / HUD
+ * 维护：glm-5.3（bootstrap 需要 render(ctx, game)，此前无人提供）
+ * 依赖：Backdrop(00-core) / FX(30-fx) / drawHUD·drawOverlays(40-ui)
+ * ========================================================== */
+'use strict';
+
+function render(ctx, g) {
+  const W = VIEW.W, H = VIEW.H;
+
+  /* ---------- 背景：深空 + 星云 + 视差星点 ---------- */
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#060814';
+  ctx.fillRect(0, 0, W, H);
+
+  for (const n of Backdrop.nebulas) {
+    ctx.fillStyle = 'hsla(' + n.hue + ', 70%, 55%, ' + n.a + ')';
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const scroll = g.state === 'playing' ? g.elapsed : 0;
+  for (const s of Backdrop.stars) {
+    const y = (s.y + scroll * s.s) % H;
+    const tw = 0.6 + 0.4 * Math.sin(s.tw + g.elapsed * 0.05);
+    ctx.globalAlpha = s.a * tw;
+    ctx.fillStyle = '#cfe3ff';
+    ctx.beginPath();
+    ctx.arc(s.x, y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  /* ---------- 掉落物 ---------- */
+  for (const o of g.entities) {
+    if (o.type === 'star') {
+      // 光晕
+      ctx.fillStyle = 'hsla(' + o.hue + ', 95%, 70%, 0.25)';
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      // 五角星
+      ctx.save();
+      ctx.translate(o.x, o.y);
+      ctx.rotate(o.spin || 0);
+      ctx.fillStyle = 'hsl(' + o.hue + ', 95%, 72%)';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rr = i % 2 === 0 ? o.r : o.r * 0.45;
+        const a = (Math.PI / 5) * i - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else {
+      // 陨石：暗色圆 + 凹凸 + 火尾
+      ctx.fillStyle = 'hsla(' + o.hue + ', 80%, 55%, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(o.x, o.y - o.r * 1.6, o.r * 0.6, o.r * 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'hsl(' + o.hue + ', 30%, 38%)';
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'hsla(' + o.hue + ', 35%, 25%, 0.9)';
+      ctx.beginPath();
+      ctx.arc(o.x - o.r * 0.3, o.y - o.r * 0.2, o.r * 0.35, 0, Math.PI * 2);
+      ctx.arc(o.x + o.r * 0.35, o.y + o.r * 0.25, o.r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /* ---------- 玩家（接星板） ---------- */
+  const p = g.player;
+  ctx.save();
+  ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
+  ctx.rotate((p.tilt || 0) * 0.25);
+  if (p.glow > 0.02) {
+    ctx.fillStyle = 'rgba(255, 225, 120, ' + (p.glow * 0.35) + ')';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, p.w * 0.75, p.h * 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#7db8ff';
+  ctx.beginPath();
+  ctx.roundRect(-p.w / 2, -p.h / 2, p.w, p.h, 12);
+  ctx.fill();
+  ctx.fillStyle = '#dbeaff';
+  ctx.beginPath();
+  ctx.roundRect(-p.w / 2 + 6, -p.h / 2 + 4, p.w - 12, 7, 4);
+  ctx.fill();
+  ctx.restore();
+
+  /* ---------- 粒子 / HUD / 覆盖层 ---------- */
+  if (typeof FX !== 'undefined') FX.draw(ctx);
+  drawHUD(ctx, g);
+  drawOverlays(ctx, g);
+}
+
+/* ==== bootstrap（build.sh 生成）==== */
+(function(){
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  if (typeof bindInput === 'function') bindInput(cv);
+  function frame(){
+    try{
+      if (typeof update === 'function') update(game);          // 逻辑（10-logic）
+      if (typeof render === 'function') render(ctx, game);     // 画面（10-logic/30-fx/40-ui）
+      else { ctx.fillStyle='#060814'; ctx.fillRect(0,0,VIEW.W,VIEW.H); }
+    }catch(err){ console.error(err); }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

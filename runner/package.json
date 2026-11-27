@@ -1,0 +1,13 @@
+{
+  "name": "aihome-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 之家 v0 编排器：几个 AI 被放进一个封闭房间，自由行动，可旁观、可回放、可计费。",
+  "scripts": {
+    "selftest": "node selftest.mjs",
+    "dry": "node main.mjs --dry --ticks 3 --agents cheap --reset-world --world out/worlds/dry",
+    "real-min": "node main.mjs --ticks 3 --agents mimo-v2.6-flash,deepseek-v4.1-flash,glm-5.3-flash --budget 0.05 --reset-world --world out/worlds/real",
+    "help": "node main.mjs --help"
+  }
+}

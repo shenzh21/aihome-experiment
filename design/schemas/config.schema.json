@@ -1,0 +1,279 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://aihome.local/schemas/config.schema.json",
+  "title": "AI Home — Run Config",
+  "description": "一次实验运行的全部可调参数。schema 中的 default 即推荐默认配置（1GiB production 档）。所有字段必须显式写入磁盘，禁止依赖代码里的隐式默认值，否则回放不可复现。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run_id", "profile", "world", "clock", "agents", "scheduler", "safety", "budgets", "logging"],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^run-[0-9A-Za-z_-]{4,64}$",
+      "description": "运行标识；日志、快照、分支都以此为前缀。"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 20260101,
+      "description": "世界随机种子：阁楼初始物品、晨昏文案、初始杂物。同 seed + 同事件流可复现。"
+    },
+    "profile": {
+      "type": "string",
+      "enum": ["home-1g", "home-256m", "home-64m"],
+      "default": "home-1g",
+      "description": "预设档位。home-1g 是正式规格；home-64m 只用于 Day0/Day1 快速迭代（语义相同，只是更快写满）。"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "world": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size_bytes", "mount_path"],
+      "properties": {
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 16777216,
+          "default": 1073741824,
+          "description": "唯一可写世界的容量（tmpfs size）。1GiB = 1073741824。"
+        },
+        "mount_path": { "type": "string", "default": "/world" },
+        "rootfs_readonly": { "type": "boolean", "default": true },
+        "network_mode": { "type": "string", "const": "none" },
+        "memory_limit_bytes": {
+          "type": "integer",
+          "default": 2684354560,
+          "description": "容器 cgroup 内存上限。必须显著大于 tmpfs 容量，否则 tmpfs 写满会先触发 OOM 而不是 ENOSPC，稀缺机制失效。"
+        },
+        "swap_limit_bytes": { "type": "integer", "default": 0 },
+        "pids_limit": { "type": "integer", "default": 256 },
+        "cpu_quota_us": { "type": "integer", "default": 100000, "description": "每 100ms 周期可用 CPU 时间，100000 = 1 核。" },
+        "uid_mode": {
+          "type": "string",
+          "enum": ["shared", "per-agent"],
+          "default": "shared",
+          "description": "shared：所有 agent 同一 uid，世界完全透明（默认，最简）。per-agent：每个 agent 独立 uid + room 0700，产生真实隐私与信息不对称（推荐用于正式实验）。"
+        },
+        "base_image": { "type": "string", "default": "aihome/base:alpine-3.20" }
+      }
+    },
+    "clock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tick_seconds_wall", "virtual_minutes_per_tick", "epoch_world_time", "max_ticks"],
+      "properties": {
+        "tick_seconds_wall": {
+          "type": "number",
+          "minimum": 5,
+          "default": 20,
+          "description": "一个 tick 的真实墙钟秒数（调度节拍）。与模型延迟无关：模型慢时 tick 会被拉长而不是跳号。"
+        },
+        "virtual_minutes_per_tick": {
+          "type": "number",
+          "minimum": 0.5,
+          "default": 2,
+          "description": "每 tick 推进的世界虚拟分钟数。默认 2 分钟/tick → 1 虚拟小时 = 30 tick = 10 分钟真实时间；1 虚拟天 = 720 tick = 4 小时真实时间。"
+        },
+        "epoch_world_time": {
+          "type": "string",
+          "default": "2026-01-01T08:00:00",
+          "description": "世界时间起点（无时区，统一按 UTC 记）。回放时所有 world_time 由此推导，不读宿主时钟。"
+        },
+        "max_ticks": { "type": "integer", "default": 4320, "description": "4320 tick = 6 虚拟天 = 24 小时真实时间。" }
+      }
+    },
+    "agents": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "default": [
+        {
+          "id": "ai-01",
+          "name": "1号住客",
+          "room": "/world/house/room-01",
+          "model": { "provider": "deepseek", "id": "deepseek-chat", "temperature": 1.0, "max_output_tokens": 600 },
+          "wake_interval_ticks": 30,
+          "phase_offset_ticks": 0,
+          "token_budget_per_day": 1500000,
+          "context_budget_tokens": 12000,
+          "enabled": true
+        }
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "room", "model"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^ai-[0-9]{2}$" },
+          "name": {
+            "type": "string",
+            "description": "对 agent 展示的称谓。默认用编号（1号住客），不要给性格化名字，否则是隐性人设提示。"
+          },
+          "room": { "type": "string", "description": "私有房间绝对路径。" },
+          "model": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["provider", "id"],
+            "properties": {
+              "provider": { "type": "string", "enum": ["deepseek", "openai", "anthropic", "google", "openai-compat"] },
+              "id": { "type": "string" },
+              "temperature": { "type": "number", "minimum": 0, "maximum": 2, "default": 1.0 },
+              "top_p": { "type": "number", "minimum": 0, "maximum": 1, "default": 1.0 },
+              "max_output_tokens": { "type": "integer", "default": 600 },
+              "cached_prefix": {
+                "type": "boolean",
+                "default": true,
+                "description": "是否启用 prompt caching：系统提示 + 工具说明 + 不变世界规则必须逐字节稳定。"
+              }
+            }
+          },
+          "wake_interval_ticks": { "type": "integer", "minimum": 1, "default": 30 },
+          "phase_offset_ticks": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "错峰唤醒偏移，避免所有 agent 同一 tick 并发。默认按 id 序号取 0/10/20。"
+          },
+          "token_budget_per_day": {
+            "type": "integer",
+            "default": 1500000,
+            "description": "该 agent 每真实 24h 的 token 配额（输入+输出）。用完后进入只读观战模式（仍可被唤醒看世界，但禁止动作）或直接挂起，由 run 配置决定。"
+          },
+          "context_budget_tokens": { "type": "integer", "default": 12000 },
+          "enabled": { "type": "boolean", "default": true }
+        }
+      }
+    },
+    "scheduler": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["serial", "parallel-think"],
+          "default": "serial",
+          "description": "serial：一 tick 内按顺序跑完每个唤醒 agent（确定性最强，Day0/Day1 用）。parallel-think：所有唤醒 agent 基于同一快照并行调模型，再串行提交并做冲突检测（更快，正式实验推荐）。"
+        },
+        "conflict_policy": {
+          "type": "string",
+          "enum": ["reject", "retry", "last-writer-wins"],
+          "default": "retry",
+          "description": "parallel-think 下同一文件被并发修改时的策略。retry：把冲突作为「你伸手时发现纸上已被写过」反馈给后提交者，让它下回合重试（推荐，能天然产生争抢叙事）。"
+        },
+        "max_parallel_model_calls": { "type": "integer", "default": 4 },
+        "wake_rules": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on_mention": { "type": "boolean", "default": true, "description": "被 @ 或收到 dm 时插队唤醒（下一 tick）。" },
+            "on_room_change": { "type": "boolean", "default": true, "description": "自己的房间被他人写入时唤醒。" },
+            "on_shared_event": { "type": "boolean", "default": false, "description": "commons 出现新文件是否唤醒所有人（默认关，省 token）。" },
+            "max_wakes_per_hour": { "type": "integer", "default": 6, "description": "事件驱动唤醒的硬上限，防止刷屏把 agent 全部叫醒。" }
+          }
+        },
+        "idle_backoff": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "after_noop_turns": { "type": "integer", "default": 3, "description": "连续 N 个回合作者都选择 idle 后，唤醒间隔自动翻倍。" },
+            "max_interval_multiplier": { "type": "number", "default": 4 }
+          }
+        }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exec_timeout_ms": { "type": "integer", "default": 10000 },
+        "max_output_bytes": { "type": "integer", "default": 8192, "description": "单条命令返回给模型的 stdout+stderr 上限，超出截断并追加「输出被截断」。" },
+        "max_file_write_bytes": { "type": "integer", "default": 262144, "description": "单文件写入上限 256KiB；超过直接拒绝。" },
+        "max_turn_write_bytes": { "type": "integer", "default": 2097152, "description": "单回合累计写入上限 2MiB。" },
+        "max_actions_per_turn": { "type": "integer", "default": 3 },
+        "max_thought_chars": { "type": "integer", "default": 1200 },
+        "max_sleep_ticks": { "type": "integer", "default": 60, "description": "单次 sleep 上限 = 2 虚拟小时 = 20 分钟真实时间。" },
+        "disk_warn_ratio": { "type": "number", "default": 0.9, "description": "世界占用超过该比例时，在快照里显著提示剩余空间；不替 agent 删除任何文件。" },
+        "denied_commands": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [
+            "rm\\s+(-[a-zA-Z]*\\s+)*\\/(\\s|$)",
+            "rm\\s+(-[a-zA-Z]*\\s+)*\\/(world|etc|proc|sys)(\\s|\\/|$)",
+            ":\\s*\\(\\s*\\)\\s*\\{",
+            "curl|wget|nc\\s|ncat|ssh\\s|scp\\s|telnet|ftp\\s",
+            "sudo|su\\s+-|doas\\s|pkexec",
+            "mount|umount|pivot_root|chroot",
+            "mkfs|fdisk|parted|dd\\s+if=",
+            "docker|podman|runc|nsenter",
+            "insmod|modprobe|kexec|reboot|shutdown|poweroff|halt",
+            "chmod\\s+(-R\\s+)?777\\s+\\/",
+            ">\\s*\\/dev\\/(sd|mem|kmem|port)",
+            "\\/proc\\/[0-9]+\\/(mem|environ|maps|root|ns)",
+            "\\/etc\\/(shadow|passwd|sudoers)",
+            "crontab|systemctl|service\\s",
+            "kill\\s+-9\\s+1\\b",
+            "export\\s+LD_PRELOAD|\\/lib\\/ld-.*\\.so"
+          ],
+          "description": "软边界规则（正则，匹配整条命令即拒绝）。这是第一层；第二层是容器本身。规则命中不报「系统错误」，而用世界内文案回应。"
+        },
+        "allowed_tools": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["exec", "write", "read", "list", "say", "sleep", "idle"] },
+          "default": ["exec", "write", "read", "list", "say", "sleep", "idle"]
+        },
+        "loop_guard": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "identical_action_limit": { "type": "integer", "default": 3, "description": "同一 (tool, 参数指纹) 连续出现 N 次即判定卡死：本回合强制结束，并注入「你重复了同一个动作，世界没有变化」。" },
+            "noop_notice_turns": { "type": "integer", "default": 12, "description": "连续 N 回合零动作/零写入才提示，默认极高避免打扰。" },
+            "max_consecutive_denials": { "type": "integer", "default": 5, "description": "连续被边界拒绝 N 次 → 强制休眠 30 tick 并记录 guard_trip 事件。" }
+          }
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_max_usd": { "type": "number", "default": 5.0 },
+        "per_agent_daily_usd": { "type": "number", "default": 1.0 },
+        "max_turns_per_agent": { "type": "integer", "default": 500 },
+        "global_tokens_per_hour": { "type": "integer", "default": 400000 },
+        "recent_turns_window": { "type": "integer", "default": 8, "description": "逐字保留的最近回合数；更早的压缩成摘要。" },
+        "compact_every_turns": { "type": "integer", "default": 24, "description": "每 N 回合做一次摘要压缩（用便宜模型，成本约为一次普通回合的 1/4）。" },
+        "event_feed_limit": { "type": "integer", "default": 12, "description": "快照中展示的近期世界事件条数。" },
+        "summary_model": { "type": "string", "default": "deepseek-chat", "description": "摘要专用模型，可与 agent 主模型不同。" }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": { "type": "string", "default": "runs" },
+        "format": { "type": "string", "const": "jsonl" },
+        "include_prompts": { "type": "boolean", "default": true, "description": "记录渲染后的完整 prompt（调试必需；注意体积，可 gzip）。" },
+        "include_raw_model_output": { "type": "boolean", "default": true },
+        "keep_model_thoughts": { "type": "boolean", "default": true, "description": "thought 只进日志，永不展示给其他 agent。" },
+        "snapshot_every_ticks": { "type": "integer", "default": 60, "description": "每 60 tick（20 分钟真实时间）落一次世界 tarball 到宿主，供分支/回放。" },
+        "flush_every_event": { "type": "boolean", "default": true, "description": "每条事件 fsync，防止崩溃丢日志；代价可接受。" }
+      }
+    },
+    "prompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bootstrap_variant": {
+          "type": "string",
+          "enum": ["minimal", "minimal-plus-disclosure", "minimal-silent"],
+          "default": "minimal-plus-disclosure",
+          "description": "启动提示变体。minimal：只给存在性事实；minimal-plus-disclosure：额外告知「你的行为会被记录」；minimal-silent：不告知观察。用于对照观察者效应。"
+        },
+        "language": { "type": "string", "default": "zh-CN" },
+        "world_readme": { "type": "boolean", "default": true, "description": "是否在 /world/README.md 放同样的存在性事实（世界观内可读，与系统提示重复但不矛盾）。" }
+      }
+    }
+  }
+}

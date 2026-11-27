@@ -1,0 +1,265 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://aihome.local/schemas/world_snapshot.schema.json",
+  "title": "AI Home — World Snapshot",
+  "description": "每一回合喂给模型的「感官数据」。编排器从世界状态生成该对象（结构化），再由 renderer 渲染成固定模板的中文文本（见 AI-HOME-DESIGN.md §3.4）。该对象同时以 JSON 形式写入日志，便于对比「模型看到了什么」与「模型做了什么」。硬约束：无论世界多大，本对象序列化后不得超过 context_budget_tokens 的 60%；超出时按 §3.3 第 8 条的截断优先级裁剪。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run_id", "tick", "world_time", "self", "world", "sense", "memory", "budget"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "run_id": { "type": "string" },
+    "tick": { "type": "integer", "minimum": 0 },
+    "world_time": { "type": "string", "description": "虚拟世界时间 ISO-8601（无时区），由 epoch + tick 推导。" },
+    "phase": {
+      "type": "string",
+      "enum": ["dawn", "morning", "day", "dusk", "night"],
+      "description": "由 world_time 推导的时段，仅用于渲染氛围文案；不影响任何机制。"
+    },
+    "self": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent_id", "name", "room", "cwd"],
+      "properties": {
+        "agent_id": { "type": "string", "pattern": "^ai-[0-9]{2}$" },
+        "name": { "type": "string" },
+        "room": { "type": "string", "description": "自己的私有房间路径。" },
+        "cwd": { "type": "string", "default": "/world", "description": "默认工作目录；agent 可自行 cd。" },
+        "last_turn": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "turn": { "type": "integer" },
+            "tick": { "type": "integer" },
+            "actions": { "type": "array", "items": { "type": "string" }, "description": "动作的一行摘要，如 exec: ls commons" },
+            "result_summary": { "type": "string", "maxLength": 400 },
+            "ok": { "type": "boolean" }
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": ["normal", "low_budget", "denied_streak", "recovering"],
+          "default": "normal",
+          "description": "low_budget：当日 token 剩余 <20%，快照里会提示；denied_streak：连续被边界拒绝。"
+        }
+      }
+    },
+    "world": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size_bytes", "used_bytes", "free_bytes", "residents"],
+      "properties": {
+        "size_bytes": { "type": "integer" },
+        "used_bytes": { "type": "integer" },
+        "free_bytes": { "type": "integer" },
+        "usage_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "inodes_used": { "type": "integer", "description": "文件/目录总数；也用于提示「世界里有 N 样东西」。" },
+        "uptime_ticks": { "type": "integer" },
+        "residents": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "只给「存在 + 最近做过什么」的最小摘要；不给对方的私有日记内容。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["agent_id", "name"],
+            "properties": {
+              "agent_id": { "type": "string" },
+              "name": { "type": "string" },
+              "room": { "type": "string" },
+              "asleep": { "type": "boolean" },
+              "last_seen_tick": { "type": "integer" },
+              "last_action_summary": { "type": "string", "maxLength": 160 }
+            }
+          }
+        }
+      }
+    },
+    "sense": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listing": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "默认只列 cwd 一层；不给递归全树。",
+          "properties": {
+            "path": { "type": "string" },
+            "depth": { "type": "integer", "default": 1 },
+            "truncated": { "type": "boolean", "default": false },
+            "total_entries": { "type": "integer" },
+            "entries": {
+              "type": "array",
+              "maxItems": 60,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "kind"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "kind": { "type": "string", "enum": ["file", "dir", "link"] },
+                  "size_bytes": { "type": "integer" },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "description": "文件首行/首 80 字摘要；只有文本文件才有，且仅当 ≤4KiB。大文件只给大小和「可用 read 查看」。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "visible_text": {
+          "type": "array",
+          "maxItems": 3,
+          "description": "最近一次 read/exec 的真实输出片段（不是整文件）。供模型核对上一动作结果。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source"],
+            "properties": {
+              "source": { "type": "string", "description": "如 exec: cat commons/board/a.md" },
+              "text": { "type": "string", "maxLength": 2000 },
+              "truncated": { "type": "boolean", "default": false }
+            }
+          }
+        },
+        "recent_events": {
+          "type": "array",
+          "maxItems": 12,
+          "description": "世界近期发生的事（公开面）。每条 ≤200 字，来自事件日志的 observe 派生流，不是原始日志。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tick", "actor", "kind", "text"],
+            "properties": {
+              "tick": { "type": "integer" },
+              "world_time": { "type": "string" },
+              "actor": { "type": "string" },
+              "kind": {
+                "type": "string",
+                "enum": ["file_write", "message", "move", "delete", "speak", "enter", "leave", "world", "observe", "sleep", "idle", "deny"]
+              },
+              "text": { "type": "string", "maxLength": 200 }
+            }
+          }
+        },
+        "board": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "unread": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string" },
+                  "author": { "type": "string" },
+                  "world_time": { "type": "string" },
+                  "title": { "type": "string" },
+                  "preview": { "type": "string", "maxLength": 160 }
+                }
+              }
+            },
+            "recent_count": { "type": "integer", "description": "公告板总条数，给「有多少人在说话」的量感。" }
+          }
+        },
+        "inbox": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "私信。dm 通过写 /world/house/<room>/inbox/ 实现；被唤醒的第一回合必须展示。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from": { "type": "string" },
+              "world_time": { "type": "string" },
+              "text": { "type": "string", "maxLength": 1000 },
+              "read": { "type": "boolean" }
+            }
+          }
+        },
+        "notices": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "type": "string", "maxLength": 300 },
+          "description": "系统级世界内提示，如「空间剩下 3%」「你上次被拒绝：不允许访问世界之外」。措辞必须是事实，不带建议。"
+        },
+        "ambient": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "可选：一段由 seed 决定的固定环境描写（窗外/光线/声音）。每局只有极少量变化，避免变成叙事诱导。"
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "journal_tail": {
+          "type": "string",
+          "maxLength": 2400,
+          "description": "agent 自己的日记（/world/house/room-01/journal.md）最后 800 字 + 索引。日记只由 agent 写，编排器不代笔。"
+        },
+        "recent_turns": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "最近 8 回合逐字摘要（动作 + 结果首行），更早的进 compact 摘要。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "turn": { "type": "integer" },
+              "tick": { "type": "integer" },
+              "summary": { "type": "string", "maxLength": 300 }
+            }
+          }
+        },
+        "longterm_hits": {
+          "type": "array",
+          "maxItems": 3,
+          "description": "对当前情境的关键词检索结果（grep 日记/世界文本），每条 ≤200 tokens。MVP 用关键词，不用 embedding。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string" },
+              "snippet": { "type": "string", "maxLength": 600 }
+            }
+          }
+        },
+        "compressed": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "每 24 回合生成的压缩摘要（第三人称、事实性、≤300 字）。它替换掉更早的逐字回合。"
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tokens_used_today": { "type": "integer" },
+        "tokens_left_today": { "type": "integer" },
+        "turns_used": { "type": "integer" },
+        "usd_spent": { "type": "number" },
+        "context_estimate_tokens": {
+          "type": "integer",
+          "description": "本快照渲染后的估算 token（编排器计算），用于压缩触发。"
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "能力清单是接口事实，每回合一致，可放在缓存前缀里；这里保留一份便于自检。",
+      "properties": {
+        "tools": { "type": "array", "items": { "type": "string" } },
+        "max_actions_per_turn": { "type": "integer", "default": 3 },
+        "max_output_bytes": { "type": "integer", "default": 8192 }
+      }
+    }
+  }
+}

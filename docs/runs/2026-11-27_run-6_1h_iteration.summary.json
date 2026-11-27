@@ -1,0 +1,248 @@
+{
+  "mode": "parallel_open",
+  "protocol": "tools",
+  "tools": [
+    "shell",
+    "write",
+    "read",
+    "say",
+    "think"
+  ],
+  "runDir": "D:\\<workspace>\\aihome\\runner-v2\\out\\run-20261127-165934",
+  "worldRoot": "/home/aihome",
+  "startedAt": "2026-11-27T08:59:35.262Z",
+  "finishedAt": "2026-11-27T09:59:46.203Z",
+  "elapsedMs": 3610941,
+  "unlimitedSteps": true,
+  "stepsPerAgent": null,
+  "concurrency": 6,
+  "budgetUsd": 20,
+  "totalCostUsd": 1.60324123,
+  "stopReason": "deadline",
+  "fatalError": null,
+  "budgetExhausted": false,
+  "downgraded": false,
+  "deadlineKilled": true,
+  "totals": {
+    "modelCalls": 2059,
+    "actionEvents": 2772,
+    "invalidActions": 61,
+    "compressions": 132,
+    "tokens": 28309514,
+    "steps": 1882,
+    "protocolCounts": {
+      "tool_calls": 1820,
+      "none": 61,
+      "dsml": 1
+    }
+  },
+  "overlap": {
+    "wall_seconds": 3610.9,
+    "max_concurrency": 6,
+    "agent_active_seconds": 20450.8,
+    "overlap_seconds_2plus": 3604.5,
+    "avg_concurrency_while_active": 5.66,
+    "concurrency_seconds_histogram": {
+      "1": 6.1,
+      "2": 2,
+      "3": 16.7,
+      "4": 177.2,
+      "5": 769.6,
+      "6": 2639
+    }
+  },
+  "agents": [
+    {
+      "name": "mimo-v2.6",
+      "model": "mimo-v2.6-flash",
+      "stepsDone": 152,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 188,
+      "promptTokens": 2304511,
+      "completionTokens": 80835,
+      "totalTokens": 2385346,
+      "tokenBudget": 20000000,
+      "costUsd": 0.07666069,
+      "actionCounts": {
+        "shell": 261,
+        "write": 3,
+        "read": 6,
+        "think": 6
+      },
+      "protocolCounts": {
+        "tool_calls": 146,
+        "none": 6
+      },
+      "invalidCount": 6,
+      "compressions": 17,
+      "elapsedMs": 3603380
+    },
+    {
+      "name": "deepseek-v4.1",
+      "model": "deepseek-v4.1-flash",
+      "stepsDone": 341,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 343,
+      "promptTokens": 4181333,
+      "completionTokens": 208250,
+      "totalTokens": 4389583,
+      "tokenBudget": 20000000,
+      "costUsd": 0.46603296,
+      "actionCounts": {
+        "shell": 643,
+        "write": 12,
+        "read": 1,
+        "think": 2
+      },
+      "protocolCounts": {
+        "tool_calls": 340,
+        "none": 1
+      },
+      "invalidCount": 1,
+      "compressions": 36,
+      "elapsedMs": 3610626
+    },
+    {
+      "name": "glm-5.3",
+      "model": "glm-5.3-flash",
+      "stepsDone": 316,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 324,
+      "promptTokens": 3623597,
+      "completionTokens": 368068,
+      "totalTokens": 3991665,
+      "tokenBudget": 20000000,
+      "costUsd": 0.32754443,
+      "actionCounts": {
+        "think": 4,
+        "read": 38,
+        "shell": 340,
+        "write": 30,
+        "say": 17
+      },
+      "protocolCounts": {
+        "none": 4,
+        "tool_calls": 312
+      },
+      "invalidCount": 4,
+      "compressions": 16,
+      "elapsedMs": 3602977
+    },
+    {
+      "name": "qwen3.8",
+      "model": "qwen3.8-flash",
+      "stepsDone": 314,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 331,
+      "promptTokens": 4157124,
+      "completionTokens": 184822,
+      "totalTokens": 4341946,
+      "tokenBudget": 20000000,
+      "costUsd": 0.21830973,
+      "actionCounts": {
+        "shell": 324,
+        "think": 8,
+        "read": 17,
+        "say": 3,
+        "write": 34
+      },
+      "protocolCounts": {
+        "tool_calls": 312,
+        "none": 2
+      },
+      "invalidCount": 2,
+      "compressions": 18,
+      "elapsedMs": 3604160
+    },
+    {
+      "name": "minimax-m3.1",
+      "model": "minimax-m3.1-flash",
+      "stepsDone": 240,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 304,
+      "promptTokens": 3543625,
+      "completionTokens": 191132,
+      "totalTokens": 3734757,
+      "tokenBudget": 20000000,
+      "costUsd": 0.24934608,
+      "actionCounts": {
+        "shell": 420,
+        "write": 1,
+        "think": 17,
+        "read": 8
+      },
+      "protocolCounts": {
+        "tool_calls": 222,
+        "none": 17,
+        "dsml": 1
+      },
+      "invalidCount": 17,
+      "compressions": 27,
+      "elapsedMs": 3600490
+    },
+    {
+      "name": "claude-haiku-5-5",
+      "model": "claude-haiku-5-5",
+      "stepsDone": 519,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 569,
+      "promptTokens": 9227192,
+      "completionTokens": 239025,
+      "totalTokens": 9466217,
+      "tokenBudget": 20000000,
+      "costUsd": 0.26534734,
+      "actionCounts": {
+        "shell": 405,
+        "read": 7,
+        "write": 29,
+        "say": 56,
+        "think": 80
+      },
+      "protocolCounts": {
+        "tool_calls": 488,
+        "none": 31
+      },
+      "invalidCount": 31,
+      "compressions": 18,
+      "elapsedMs": 3599945
+    }
+  ],
+  "world": {
+    "usedBytes": 24141824,
+    "limitBytes": 1073741824,
+    "remainingBytes": 1049600000,
+    "percent": 2.2484
+  },
+  "worldSnapshot": {
+    "reason": "deadline",
+    "path": "D:\\<workspace>\\aihome\\runner-v2\\out\\run-20261127-165934\\world-snapshot.tgz",
+    "bytes": 4034595,
+    "files": 1665,
+    "filesLocal": 1665,
+    "sha256": "6fc77127e0d163cddb6cc43fdb631eaf204439cdf7e4c957cf49328e505a5b0e",
+    "tarSha256": "6fc77127e0d163cddb6cc43fdb631eaf204439cdf7e4c957cf49328e505a5b0e",
+    "verified": true,
+    "errors": [
+      "校验不一致：容器 files=1664 bytes=4034595 sha=6fc77127e0d163cddb6cc43fdb631eaf204439cdf7e4c957cf49328e505a5b0e；本地 files=1665 bytes=4034595 sha=6fc77127e0d163cddb6cc43fdb631eaf204439cdf7e4c957cf49328e505a5b0e"
+    ],
+    "elapsedMs": 1073,
+    "bytesLocal": 4034595,
+    "autoVerified": false,
+    "manualVerifiedAt": "2026-11-27T10:02:04.100Z",
+    "note": "自动校验因 \".\" 根条目计数 off-by-one；人工复核 sha256/字节/文件数一致后置 verified=true"
+  },
+  "network": null,
+  "newFiles": null
+}

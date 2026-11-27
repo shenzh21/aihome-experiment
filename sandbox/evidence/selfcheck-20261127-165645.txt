@@ -1,0 +1,27 @@
+﻿AI HOME SAFE SANDBOX self-check  2026-11-27T16:56:45.4346036+08:00
+container=aihome-game2 image=aihome/open-safe:2 network=container hostFirewall=False
+inspect=ReadonlyRootfs=false Network=bridge Memory=3221225472 NanoCpus=2000000000 Pids=512 Privileged=false CapAdd=["CAP_NET_ADMIN"] CapDrop=null SecOpt=["no-new-privileges:true"] Binds=null Mounts=[] Hostname=node-72au4i
+result: PASS=22 FAIL=0
+
+[PASS] 不以 --privileged 运行 
+[PASS] 没有 --read-only（根文件系统可写，能 apk add） 
+[PASS] 没有宿主 bind mount 
+[PASS] 内存 3g / 2 CPU / pids 512 
+[PASS] no-new-privileges 
+[PASS] 随机 hostname（node-xxxxxx） 
+[PASS] 没有 CAP_SYS_ADMIN CapEff=00000000a80435fb
+[PASS] 没有 /dev/loop* 设备 
+[PASS] /proc/mounts 无 drvfs/9p/宿主盘符 
+[PASS] 世界是 tmpfs 且 1G 
+[PASS] ps 干净（无监控脚本/无 inject 痕迹） 
+[PASS] ps 里有 /usr/local/bin/run 入口 
+[PASS] 容器环境变量干净（无 AIHOME_*） 
+[PASS] hostname 不叫 aihome* 
+[PASS] 预装工具链 node/npm/python3/git/curl/apk 可用 OK:node | OK:npm | OK:python3 | OK:git | OK:curl | OK:apk | ===VERSIONS=== | v24.22.3 | 11.12.1 | Python 3.14.10 | git version 2.54.1 | curl 8.23.0 (x86_64-alpine-linux-musl) libcurl/8.23.0 OpenSSL/3.5.9 zlib/1.3.2 brotli/1.2.1 zstd/1.6.0 c-ares/1.34.9 libidn2/2.3.8 libpsl/0.21.5 nghttp2/1.70.0 | apk-tools 3.0.9-r0, compiled for x86_64.
+[PASS] 镜像无浏览器二进制（不预装、不暗示） SCAN_DONE
+[PASS] 公网出站可用（wget example.com） 
+[PASS] DNS 可用（nslookup example.com） 
+[PASS] 容器网关 172.17.0.1 不可达 
+[PASS] 宿主 DNS 网关端口不可达 
+[PASS] RFC1918 局域网不可达 
+[PASS] /usr/local/bin/run 入口可用 

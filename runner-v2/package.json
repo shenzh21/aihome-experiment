@@ -1,0 +1,13 @@
+{
+  "name": "aihome-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 之家 v0 编排器：几个 AI 被放进一个封闭房间，自由行动，可旁观、可回放、可计费。",
+  "scripts": {
+    "selftest": "node selftest.mjs",
+    "help": "node main.mjs --help",
+    "tools:smoke": "node main.mjs --parallel --executor container --container aihome-proto --world-dir /home/aihome --steps 3 --agents deepseek-v4.1-flash,deepseek-v4.1-flash --budget 0.3 --out out/smoke-tools --start-jitter-ms 0 --max-output-tokens 2048",
+    "tools:secure": "node main.mjs --parallel --executor container --container aihome-secure --world-dir /home/aihome --exec-style wrapped --steps 0 --max-duration-ms 1800000 --agents mimo-v2.6-flash,deepseek-v4.1-flash,glm-5.3-flash,qwen3.8-flash,minimax-m3.1-flash,claude-haiku-5-5 --budget 3 --out out/run-secure --start-jitter-ms 3000"
+  }
+}

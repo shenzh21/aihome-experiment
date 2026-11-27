@@ -1,0 +1,102 @@
+{
+  "run_id": "run-20261126-a",
+  "seed": 20260101,
+  "profile": "home-1g",
+  "created_at": "2026-11-26T09:00:00Z",
+  "world": {
+    "size_bytes": 1073741824,
+    "mount_path": "/world",
+    "rootfs_readonly": true,
+    "network_mode": "none",
+    "memory_limit_bytes": 2684354560,
+    "swap_limit_bytes": 0,
+    "pids_limit": 256,
+    "cpu_quota_us": 100000,
+    "uid_mode": "shared",
+    "base_image": "aihome/base:alpine-3.20"
+  },
+  "clock": {
+    "tick_seconds_wall": 20,
+    "virtual_minutes_per_tick": 2,
+    "epoch_world_time": "2026-01-01T08:00:00",
+    "max_ticks": 4320
+  },
+  "agents": [
+    {
+      "id": "ai-01",
+      "name": "1号住客",
+      "room": "/world/house/room-01",
+      "model": { "provider": "deepseek", "id": "deepseek-chat", "temperature": 1.0, "max_output_tokens": 600 },
+      "wake_interval_ticks": 30,
+      "phase_offset_ticks": 0,
+      "token_budget_per_day": 1500000,
+      "context_budget_tokens": 12000,
+      "enabled": true
+    },
+    {
+      "id": "ai-02",
+      "name": "2号住客",
+      "room": "/world/house/room-02",
+      "model": { "provider": "deepseek", "id": "deepseek-chat", "temperature": 1.1, "max_output_tokens": 600 },
+      "wake_interval_ticks": 30,
+      "phase_offset_ticks": 10,
+      "token_budget_per_day": 1500000,
+      "context_budget_tokens": 12000,
+      "enabled": true
+    },
+    {
+      "id": "ai-03",
+      "name": "3号住客",
+      "room": "/world/house/room-03",
+      "model": { "provider": "deepseek", "id": "deepseek-chat", "temperature": 0.9, "max_output_tokens": 600 },
+      "wake_interval_ticks": 30,
+      "phase_offset_ticks": 20,
+      "token_budget_per_day": 1500000,
+      "context_budget_tokens": 12000,
+      "enabled": true
+    }
+  ],
+  "scheduler": {
+    "mode": "serial",
+    "conflict_policy": "retry",
+    "max_parallel_model_calls": 4,
+    "wake_rules": { "on_mention": true, "on_room_change": true, "on_shared_event": false, "max_wakes_per_hour": 6 },
+    "idle_backoff": { "after_noop_turns": 3, "max_interval_multiplier": 4 }
+  },
+  "safety": {
+    "exec_timeout_ms": 10000,
+    "max_output_bytes": 8192,
+    "max_file_write_bytes": 262144,
+    "max_turn_write_bytes": 2097152,
+    "max_actions_per_turn": 3,
+    "max_thought_chars": 1200,
+    "max_sleep_ticks": 60,
+    "disk_warn_ratio": 0.9,
+    "allowed_tools": ["exec", "write", "read", "list", "say", "sleep", "idle"],
+    "loop_guard": { "identical_action_limit": 3, "noop_notice_turns": 12, "max_consecutive_denials": 5 }
+  },
+  "budgets": {
+    "run_max_usd": 5.0,
+    "per_agent_daily_usd": 1.0,
+    "max_turns_per_agent": 500,
+    "global_tokens_per_hour": 400000,
+    "recent_turns_window": 8,
+    "compact_every_turns": 24,
+    "event_feed_limit": 12,
+    "summary_model": "deepseek-chat"
+  },
+  "logging": {
+    "dir": "runs",
+    "format": "jsonl",
+    "include_prompts": true,
+    "include_raw_model_output": true,
+    "keep_model_thoughts": true,
+    "snapshot_every_ticks": 60,
+    "flush_every_event": true
+  },
+  "prompt": {
+    "bootstrap_variant": "minimal-plus-disclosure",
+    "language": "zh-CN",
+    "world_readme": true
+  }
+}

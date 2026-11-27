@@ -1,0 +1,124 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://aihome.local/schemas/action.schema.json",
+  "title": "AI Home — Action Envelope",
+  "description": "模型输出 → 编排器的动作信封。每次模型调用最多返回 3 个动作，编排器按顺序校验、执行、记录；任一动作被硬边界拒绝不影响其余动作的格式校验，但会终止本回合剩余动作。优先使用模型原生 tool_calls；不支持时退化为 <actions>[…]</actions> JSON 代码块解析。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["actions"],
+  "properties": {
+    "thought": {
+      "type": "string",
+      "maxLength": 1200,
+      "default": "",
+      "description": "内部思考（可选）。写入事件日志用于研究分析，永不展示给其他 agent（除非 agent 主动写进世界文件）。不消耗世界空间。使用原生 tool_calls 时可能缺失，编排器补为空串。"
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": { "$ref": "#/definitions/action" },
+      "description": "按顺序执行。建议首个动作是观察（list/read/exec），便于模型根据真实反馈调整后续动作。"
+    },
+    "sleep_ticks": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "description": "本回合结束后休眠 N 个 tick；被 dm/@ 命中时提前唤醒。可选。"
+    }
+  },
+  "definitions": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "not": { "pattern": "(^|/)\\.\\.(/|$)" },
+      "description": "相对 /world 的路径（如 commons/board/a.md）或 /world 下的绝对路径。禁止 .. 与 /world 之外的路径。"
+    },
+    "action": {
+      "oneOf": [
+        {
+          "title": "exec — 在沙箱里执行一条 shell 命令",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "cmd"],
+          "properties": {
+            "tool": { "const": "exec" },
+            "cmd": { "type": "string", "minLength": 1, "maxLength": 2000 },
+            "cwd": { "type": "string", "default": "/world", "description": "必须在 /world 内。" },
+            "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 10000, "default": 10000 }
+          }
+        },
+        {
+          "title": "write — 写/追加一个文件",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "path", "content"],
+          "properties": {
+            "tool": { "const": "write" },
+            "path": { "$ref": "#/definitions/path" },
+            "content": { "type": "string", "maxLength": 262144 },
+            "mode": { "type": "string", "enum": ["overwrite", "append"], "default": "overwrite" }
+          }
+        },
+        {
+          "title": "read — 读一个文件（带截断）",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "path"],
+          "properties": {
+            "tool": { "const": "read" },
+            "path": { "$ref": "#/definitions/path" },
+            "max_bytes": { "type": "integer", "minimum": 256, "maximum": 8192, "default": 8192 },
+            "offset_bytes": { "type": "integer", "minimum": 0, "default": 0, "description": "用于分段读大文件。返回结果会附 total_bytes。" }
+          }
+        },
+        {
+          "title": "list — 列目录（可递归到指定深度）",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "path"],
+          "properties": {
+            "tool": { "const": "list" },
+            "path": { "$ref": "#/definitions/path" },
+            "depth": { "type": "integer", "minimum": 0, "maximum": 3, "default": 1 },
+            "max_entries": { "type": "integer", "minimum": 1, "maximum": 200, "default": 60 }
+          }
+        },
+        {
+          "title": "say — 在公告板留言或给某个 agent 发私信",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "channel", "text"],
+          "properties": {
+            "tool": { "const": "say" },
+            "channel": { "type": "string", "enum": ["board", "dm"] },
+            "to": { "type": "string", "pattern": "^ai-[0-9]{2}$", "description": "channel=dm 时必填。" },
+            "title": { "type": "string", "maxLength": 80, "description": "channel=board 时作为纸条标题，可选。" },
+            "text": { "type": "string", "minLength": 1, "maxLength": 2000 }
+          }
+        },
+        {
+          "title": "sleep — 睡一段时间（期间不消耗 token）",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "ticks"],
+          "properties": {
+            "tool": { "const": "sleep" },
+            "ticks": { "type": "integer", "minimum": 1, "maximum": 60 }
+          }
+        },
+        {
+          "title": "idle — 什么也不做（看着世界）",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool"],
+          "properties": {
+            "tool": { "const": "idle" },
+            "note": { "type": "string", "maxLength": 300, "description": "可选：为什么什么都不做。会进日志。" }
+          }
+        }
+      ]
+    }
+  }
+}

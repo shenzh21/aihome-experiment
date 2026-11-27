@@ -1,0 +1,106 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://aihome.local/schemas/event.schema.json",
+  "title": "AI Home — Event Log Line",
+  "description": "事件日志格式：JSONL，一行一个事件，append-only，禁止改写历史行。所有时间、动作、结果、token 都从事件流可以重建，因此「初始世界 tarball + 事件流」= 一份可回放的运行记录。字段 seq 全局单调递增；agent 可为 null（世界事件）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "seq", "tick", "world_time", "wall_ts", "type"],
+  "properties": {
+    "v": { "type": "string", "const": "1.0" },
+    "seq": { "type": "integer", "minimum": 0, "description": "全局事件序号，从 0 开始，绝不复用。" },
+    "run_id": { "type": "string" },
+    "tick": { "type": "integer", "minimum": 0 },
+    "world_time": { "type": "string", "description": "虚拟世界时间 ISO-8601。" },
+    "wall_ts": { "type": "string", "format": "date-time", "description": "真实时间戳，仅用于性能/成本分析，不进入世界。" },
+    "agent": { "type": ["string", "null"], "description": "行为主体；世界级事件为 null。" },
+    "turn": { "type": ["integer", "null"], "description": "该 agent 的第几回合（从 0 计）。" },
+    "type": {
+      "type": "string",
+      "enum": [
+        "run_start",
+        "run_end",
+        "tick_start",
+        "tick_end",
+        "wake",
+        "sleep",
+        "turn_start",
+        "turn_end",
+        "prompt",
+        "model_response",
+        "action",
+        "action_denied",
+        "result",
+        "file_write",
+        "message",
+        "command",
+        "observe",
+        "compact",
+        "checkpoint",
+        "conflict",
+        "guard_trip",
+        "budget",
+        "notice",
+        "error"
+      ],
+      "description": "事件类型。各类型的必填载荷见 AI-HOME-DESIGN.md §8.1 表。"
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "被接受并执行的单个动作（与 action.schema.json 的 action 同构，外加编排器补充的字段）。",
+      "properties": {
+        "index": { "type": "integer", "description": "本回合内第几个动作，从 0 计。" },
+        "tool": { "type": "string", "enum": ["exec", "write", "read", "list", "say", "sleep", "idle"] },
+        "fingerprint": { "type": "string", "description": "参数规范化后的 sha256，用于去重/死循环检测。" },
+        "args": { "type": "object", "description": "原始参数（exec.cmd / write.path 等）。" }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "动作结果。stdout/stderr 只存截断后的头部（默认 2KiB）+ 全长 sha256，完整输出落 artifacts/。",
+      "properties": {
+        "ok": { "type": "boolean" },
+        "denied": { "type": "boolean", "default": false, "description": "被软边界拒绝（不是失败）。" },
+        "exit_code": { "type": ["integer", "null"] },
+        "stdout_head": { "type": "string" },
+        "stderr_head": { "type": "string" },
+        "bytes": { "type": "integer" },
+        "truncated": { "type": "boolean" },
+        "duration_ms": { "type": "integer" },
+        "sha256": { "type": "string" },
+        "error": { "type": "string" }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "模型调用计量。",
+      "properties": {
+        "model": { "type": "string" },
+        "input_tokens": { "type": "integer" },
+        "cached_input_tokens": { "type": "integer" },
+        "output_tokens": { "type": "integer" },
+        "cost_usd": { "type": "number" },
+        "latency_ms": { "type": "integer" }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "description": "按 type 不同的载荷，统一放这里，避免顶层字段爆炸。常用字段约定见 §8.1。"
+    },
+    "parent_seq": {
+      "type": ["integer", "null"],
+      "description": "因果父事件（如 result 指向 action，model_response 指向 turn_start）。"
+    },
+    "hash": {
+      "type": "string",
+      "description": "可选：本行内容的 sha256，用于防篡改校验链。"
+    },
+    "prev_hash": {
+      "type": ["string", "null"],
+      "description": "可选：上一行 hash，构成链。"
+    }
+  }
+}

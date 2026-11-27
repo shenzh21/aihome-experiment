@@ -1,0 +1,144 @@
+{
+  "mode": "live",
+  "dry": false,
+  "runDir": "D:\\<workspace>\\aihome\\runner\\out\\run-20261126-184756",
+  "worldRoot": "/home/aihome",
+  "startedAt": "2026-11-26T10:47:57.869Z",
+  "finishedAt": "2026-11-26T11:14:11.059Z",
+  "elapsedMs": 1573190,
+  "ticksPlanned": 30,
+  "ticksCompleted": 30,
+  "stoppedEarly": false,
+  "budgetUsd": 0.5,
+  "totalCostUsd": 0.1430409,
+  "budgetExhausted": false,
+  "softBudgetHit": false,
+  "durationLimitHit": false,
+  "fatalError": null,
+  "totals": {
+    "modelCalls": 185,
+    "actionEvents": 180,
+    "invalidActions": 1,
+    "securityRejections": 1,
+    "sayLetters": 7,
+    "bytesWritten": 36933,
+    "shellCommands": 116,
+    "compressions": 7
+  },
+  "agents": [
+    {
+      "name": "mimo-v2.6",
+      "model": "mimo-v2.6-flash",
+      "calls": 30,
+      "promptTokens": 177639,
+      "completionTokens": 6061,
+      "totalTokens": 183700,
+      "tokenBudget": 200000,
+      "costUsd": 0.00721366,
+      "actionCounts": {
+        "shell": 19,
+        "read": 4,
+        "write": 5,
+        "say": 2
+      },
+      "contextMessages": 29,
+      "compressions": 1
+    },
+    {
+      "name": "deepseek-v4.1",
+      "model": "deepseek-v4.1-flash",
+      "calls": 28,
+      "promptTokens": 185099,
+      "completionTokens": 22396,
+      "totalTokens": 207495,
+      "tokenBudget": 200000,
+      "costUsd": 0.01939474,
+      "actionCounts": {
+        "shell": 18,
+        "say": 1,
+        "write": 5,
+        "read": 1
+      },
+      "contextMessages": 24,
+      "compressions": 2
+    },
+    {
+      "name": "glm-5.3",
+      "model": "glm-5.3-flash",
+      "calls": 30,
+      "promptTokens": 177179,
+      "completionTokens": 2835,
+      "totalTokens": 180014,
+      "tokenBudget": 200000,
+      "costUsd": 0.01010763,
+      "actionCounts": {
+        "shell": 19,
+        "read": 1,
+        "write": 6,
+        "say": 3,
+        "think": 1
+      },
+      "contextMessages": 11,
+      "compressions": 1
+    },
+    {
+      "name": "qwen3.8",
+      "model": "qwen3.8-flash",
+      "calls": 30,
+      "promptTokens": 185275,
+      "completionTokens": 15719,
+      "totalTokens": 200994,
+      "tokenBudget": 200000,
+      "costUsd": 0.0146311,
+      "actionCounts": {
+        "shell": 21,
+        "read": 1,
+        "write": 6,
+        "say": 1
+      },
+      "contextMessages": 19,
+      "compressions": 1
+    },
+    {
+      "name": "minimax-m3.1",
+      "model": "minimax-m3.1-flash",
+      "calls": 33,
+      "promptTokens": 192587,
+      "completionTokens": 12117,
+      "totalTokens": 204704,
+      "tokenBudget": 200000,
+      "costUsd": 0.01289937,
+      "actionCounts": {
+        "shell": 20,
+        "read": 2,
+        "write": 7,
+        "wait": 1
+      },
+      "contextMessages": 33,
+      "compressions": 1
+    },
+    {
+      "name": "step-5-preview",
+      "model": "step-5-preview",
+      "calls": 34,
+      "promptTokens": 167367,
+      "completionTokens": 8966,
+      "totalTokens": 176333,
+      "tokenBudget": 200000,
+      "costUsd": 0.0787944,
+      "actionCounts": {
+        "shell": 19,
+        "read": 6,
+        "write": 4
+      },
+      "contextMessages": 27,
+      "compressions": 1
+    }
+  ],
+  "world": {
+    "usedBytes": 290816,
+    "limitBytes": 1075154944,
+    "remainingBytes": 1058086912,
+    "percent": 0.027
+  }
+}

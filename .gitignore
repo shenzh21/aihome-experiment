@@ -1,0 +1,23 @@
+# dependencies / build output
+node_modules/
+__pycache__/
+*.pyc
+
+# experiment artifacts (too large, keep only curated HIGHLIGHTS + summaries)
+runner/out/
+runner-v2/out/
+runner-v2/out-resume/
+runner-v2/out-snaptest2/
+sandbox/world/
+sandbox/_cache/
+
+# video heavy artifacts
+video/tmp/
+video/data/
+video/frames_sample/
+
+# local scratch
+_draft/
+*.log.tmp
+.DS_Store
+Thumbs.db

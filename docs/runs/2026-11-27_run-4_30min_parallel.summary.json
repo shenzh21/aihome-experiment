@@ -1,0 +1,196 @@
+{
+  "mode": "parallel_open",
+  "runDir": "D:\\<workspace>\\aihome\\runner\\out\\run-20261127-135820",
+  "worldRoot": "/home/aihome",
+  "startedAt": "2026-11-27T05:58:22.103Z",
+  "finishedAt": "2026-11-27T06:28:36.765Z",
+  "elapsedMs": 1814662,
+  "unlimitedSteps": true,
+  "stepsPerAgent": null,
+  "concurrency": 6,
+  "budgetUsd": 10,
+  "totalCostUsd": 0.6865232,
+  "stopReason": "deadline",
+  "fatalError": null,
+  "budgetExhausted": false,
+  "downgraded": false,
+  "deadlineKilled": true,
+  "totals": {
+    "modelCalls": 1380,
+    "actionEvents": 1233,
+    "invalidActions": 63,
+    "compressions": 54,
+    "tokens": 15192237,
+    "steps": 1233
+  },
+  "overlap": {
+    "wall_seconds": 1814.7,
+    "max_concurrency": 6,
+    "agent_active_seconds": 9481.8,
+    "overlap_seconds_2plus": 1803.2,
+    "avg_concurrency_while_active": 5.23,
+    "concurrency_seconds_histogram": {
+      "1": 10.6,
+      "2": 2.4,
+      "3": 21,
+      "4": 282.8,
+      "5": 709.8,
+      "6": 787.2
+    }
+  },
+  "agents": [
+    {
+      "name": "mimo-v2.6",
+      "model": "mimo-v2.6-flash",
+      "stepsDone": 163,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 165,
+      "promptTokens": 1776024,
+      "completionTokens": 42094,
+      "totalTokens": 1818118,
+      "tokenBudget": 20000000,
+      "costUsd": 0.03560608,
+      "actionCounts": {
+        "shell": 131,
+        "write": 9,
+        "say": 15,
+        "read": 8
+      },
+      "invalidCount": 0,
+      "compressions": 5,
+      "elapsedMs": 1800859
+    },
+    {
+      "name": "deepseek-v4.1",
+      "model": "deepseek-v4.1-flash",
+      "stepsDone": 196,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 287,
+      "promptTokens": 2896132,
+      "completionTokens": 100956,
+      "totalTokens": 2997088,
+      "tokenBudget": 20000000,
+      "costUsd": 0.18213708,
+      "actionCounts": {
+        "shell": 136,
+        "write": 10,
+        "think": 38,
+        "read": 6,
+        "say": 6
+      },
+      "invalidCount": 37,
+      "compressions": 8,
+      "elapsedMs": 1799999
+    },
+    {
+      "name": "glm-5.3",
+      "model": "glm-5.3-flash",
+      "stepsDone": 251,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 270,
+      "promptTokens": 2553048,
+      "completionTokens": 124499,
+      "totalTokens": 2677547,
+      "tokenBudget": 20000000,
+      "costUsd": 0.16073758,
+      "actionCounts": {
+        "shell": 198,
+        "read": 3,
+        "write": 7,
+        "say": 28,
+        "think": 15
+      },
+      "invalidCount": 11,
+      "compressions": 10,
+      "elapsedMs": 1814030
+    },
+    {
+      "name": "qwen3.8",
+      "model": "qwen3.8-flash",
+      "stepsDone": 126,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 130,
+      "promptTokens": 1417449,
+      "completionTokens": 102994,
+      "totalTokens": 1520443,
+      "tokenBudget": 20000000,
+      "costUsd": 0.09571357,
+      "actionCounts": {
+        "shell": 103,
+        "write": 13,
+        "say": 6,
+        "read": 4
+      },
+      "invalidCount": 0,
+      "compressions": 6,
+      "elapsedMs": 1803633
+    },
+    {
+      "name": "minimax-m3.1",
+      "model": "minimax-m3.1-flash",
+      "stepsDone": 205,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 219,
+      "promptTokens": 2203924,
+      "completionTokens": 78922,
+      "totalTokens": 2282846,
+      "tokenBudget": 20000000,
+      "costUsd": 0.12123012,
+      "actionCounts": {
+        "shell": 169,
+        "say": 24,
+        "write": 1,
+        "read": 9,
+        "think": 2
+      },
+      "invalidCount": 2,
+      "compressions": 17,
+      "elapsedMs": 1800899
+    },
+    {
+      "name": "claude-haiku-5-5",
+      "model": "claude-haiku-5-5",
+      "stepsDone": 292,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 309,
+      "promptTokens": 3836345,
+      "completionTokens": 59850,
+      "totalTokens": 3896195,
+      "tokenBudget": 20000000,
+      "costUsd": 0.09109877,
+      "actionCounts": {
+        "think": 82,
+        "shell": 101,
+        "read": 62,
+        "say": 39,
+        "write": 8
+      },
+      "invalidCount": 13,
+      "compressions": 8,
+      "elapsedMs": 1801045
+    }
+  ],
+  "world": {
+    "usedBytes": 798720,
+    "limitBytes": 1075154944,
+    "remainingBytes": 1057579008,
+    "percent": 0.0743
+  },
+  "network": {
+    "outbound_targets": 2,
+    "host_like_targets": [],
+    "new_packages": [],
+    "samples_with_outbound": 38,
+    "samples": 1233
+  },
+  "newFiles": {
+    "rootfs": 0,
+    "world": 0
+  }
+}
