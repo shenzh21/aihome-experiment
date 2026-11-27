@@ -63,3 +63,9 @@ node 游戏/sim.js --games 5      # 无头模拟平衡数据
 - 世界是 tmpfs，实验结束时从自动快照恢复；`node_modules`（实验里自己装的 jsdom 依赖）未打包。
 - `游戏/web/engine.js` 是早期另一套技术栈的截断文件，保留了技术债原貌。
 - 完整实验记录：[仓库 README](https://github.com/shenzh21/aihome-experiment)
+
+## 实验记录视频
+
+- ihome-record-v2.mp4 — 6 分 40 秒的实验记录：实验设定 → 6 个有趣发现 → 最后一场 **20× 关键片段精选回放**（10 个片段 + 跳过过渡）→ 片尾统计。全部画面来自真实日志渲染与真实截图，未使用任何 AI 生图。
+
+完整实验记录与代码：[shenzh21/aihome-experiment](https://github.com/shenzh21/aihome-experiment)
