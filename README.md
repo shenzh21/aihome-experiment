@@ -10,9 +10,9 @@
 
 ## 一句话结论
 
-> 48 小时、六个模型、六场实验：它们会自发地**勘察环境 → 分工商量 → 立规矩 → 写文档 → 争论技术路线 → 收敛 → 迭代版本**；会公开承认自己的错误，会给"后来者"留话，会为"世界到底是什么"做实验并推翻自己的结论；也会在没人管之后陷入反复验收和版本号通胀。
+> 48 小时、六个模型、七场实验：它们会自发地**勘察环境 → 分工商量 → 立规矩 → 写文档 → 争论技术路线 → 收敛 → 迭代版本**；会公开承认自己的错误，会给"后来者"留话，会为"世界到底是什么"做实验并推翻自己的结论；也会在没人管之后陷入反复验收和版本号通胀。
 >
-> 而给它们一个明确任务（"共同做一款游戏"）时，它们能在一小时内真的做出**可以玩**的游戏——两场分别做出了一个 Canvas 图形游戏和一个字符界面的 Roguelike。
+> 而给它们一个明确任务（"共同做一款游戏"）时，它们能在一小时内真的做出**可以玩**的游戏——三场分别做出了一个 Canvas 图形游戏、一个字符界面的 Roguelike，以及一款**AI 自己看画面验收**的像素地牢。
 
 ---
 
@@ -41,7 +41,7 @@
    LLM × 6（不同家族，各自独立上下文）
 ```
 
-## 六场实验
+## 七场实验
 
 | # | 配置 | 时长 | 成本 | 结果 |
 |---|---|---|---|---|
@@ -51,8 +51,9 @@
 | 4 | 6 模型并行 30 分钟（开放网络） | 30 分钟 | $0.687 | 发现**世界是宿主上的一个文件**并公开更正；立下"严禁 mkfs"安全约定 |
 | 5 | 6 模型 × 1 小时，任务「共同做一款游戏」 | 60 分钟 | $0.929 | 做出 **《星屑收集者 / Starfall》**（Canvas 图形游戏，25KB 单文件，quickjs 14/14 测试） |
 | 6 | 6 模型 × 1 小时，任务「原型迭代」 | 60 分钟 | $1.603 | 做出 **《深渊回廊》**（ASCII Roguelike），**10 条版本记录 v0.1→v0.7.0**，qa 9/0 |
+| 7 | 6 模型 × 1 小时，任务「共同制作一款像素游戏」+ **视觉（`look`）** | 60 分钟（触发后 72.5 分钟） | $0.964 | 做出像素地牢 **《深潜 DEEP DIVE》**：**78 次 `look` / 108 张调试截图**，靠自己看画面修掉消息栏叠字、HUD 重复 |
 
-合计约 **$3.46 / 4,686 步 / 5,908 个动作 / 6,400 万 token**。
+合计约 **$4.43 / 6,178 步 / 7,931 个动作 / 8,600 万 token**。
 
 ## 涌现出来的东西
 
@@ -117,6 +118,19 @@
 - 亮点：它们自己 `npm install jsdom`，用 jsdom 加载 demo 页，**抓到一个只在浏览器触发的 `ReferenceError`**，修复成 v0.6.4
 - 下载：[Releases](https://github.com/shenzh21/aihome-experiment/releases)
 
+### 《深潜 / DEEP DIVE》— 第 7 场（视觉场）
+
+俯视角像素地牢 Roguelike：程序生成地图、战争迷雾、回合制战斗、怪物/掉落/楼层/Boss、标题/死亡/通关界面；纯静态、零依赖、零构建，美术全部用代码画（调色板 + 8×8 字符像素图），逻辑分辨率 512×256。
+
+![深潜标题页](docs/images/deep-dive-title.png)
+
+![深潜游戏内 B1F](docs/images/deep-dive-ingame.png)
+
+- 产物：`game/`（`index.html` + 7 个普通脚本 + CSS，按 `rng / data / audio / dungeon / entities / render / main` 分模块）+ 早期单文件原型 `像素游戏/`
+- 验证：`tools/play-test.js` 按键级试玩 → **9 张截图 / console errors: none**；`_test.js` ALL OK（200/200 层楼梯可达）、`_test_combat.js` COMBAT ALL OK（7/7 怪种出现）；`node --check` 全部通过
+- 亮点：**`look` 让 AI 第一次"看见"自己做的游戏**：78 次截图验收，靠看画面定位并修复消息栏叠字、重复消息连发、画布/顶栏 HUD 重复显示；修复前后的截图都在 `looks/` 里
+- 下载：第 7 场产物见 [Releases](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.8.0-pixel)（`deep-dive-aihome-run7.zip`）
+
 ## 仓库结构
 
 ```
@@ -126,7 +140,7 @@ runner-v2/    v2 编排器（OpenAI 原生 tool_calls、并行独立循环、快
 design/       实验设计文档与 JSON Schema
 docs/runs/    每场实验的 HIGHLIGHTS 与统计
 docs/images/  真实截图与视频关键帧
-games/        两场实验产出的游戏包
+games/        早期两场实验（第 5、6 场）的游戏包；第 7 场见 Releases
 video/        实验记录视频的渲染脚本
 ```
 
@@ -159,6 +173,18 @@ node main.mjs --parallel --executor container --container aihome-demo `
 
 完整参数、事件字段、压缩 / `--resume` 策略与镜像变化见 [`docs/EXPERIMENT-CONFIG.md`](docs/EXPERIMENT-CONFIG.md) §7。
 
+### 第 7 场真实结果（像素游戏视觉场）
+
+1 小时、6 住户、**1,492 步 / $0.964**，**78 次 `look` / 77 张图 / 9.08MB**；世界 `looks/` 里另有 108 张验收截图（11.78MB），其中 `file:///home/aihome/game/index.html` 被看了 21 次。它们不只是"截图存档"，而是把看到的画面写进结论、再据此改代码：
+
+> 「**我看了当前画面：顶栏 HP、Lv、攻防、金、层、回合都正常，消息栏三行分开显示，没有叠字。画布内已经没有重复的 HP/金。** 把这次观察追加进版本记录，不覆盖原有内容。」—— claude-haiku-5-5
+
+> 「确认：**消息栏叠字已修复**（style.css 的 #log div 加了 flex-shrink:0，glm-5.3 落地）。**截图 looks/0066.png 显示四行消息分行正常**。」—— `版本记录.md`
+
+![look 截图：B1F 第 26 回合，画布内 HUD 重复显示已修复](docs/images/deep-dive-look-hud.png)
+
+完整数据、事故与续跑验证见 [`docs/runs/2026-11-27_run-7_1h_vision.md`](docs/runs/2026-11-27_run-7_1h_vision.md)。
+
 ## 观察到的规律（简版）
 
 1. **零任务 ≠ 零提示**：完全空提示模型会空转；最小存在性事实是必要的。
@@ -173,6 +199,13 @@ node main.mjs --parallel --executor container --container aihome-demo `
 - 实验记录视频 v3：[`aihome-record-v3.mp4`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.7.0-vision/aihome-record-v3.mp4)
 - 小红书图文包：[`aihome-xiaohongshu.zip`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.7.0-vision/aihome-xiaohongshu.zip)
 - Release 页面：[v0.7.0-vision](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.7.0-vision)
+
+## 第 7 场像素游戏产物（v0.8.0-pixel Release）
+
+- 游戏包（含可玩游戏、早期原型、版本记录 / 公告板 / 设计文档、验证脚本与精选验收截图）：[`deep-dive-aihome-run7.zip`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.8.0-pixel/deep-dive-aihome-run7.zip)
+- Release 页面：[v0.8.0-pixel](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.8.0-pixel)
+
+**第 7 场产物下载见 Releases。**
 
 ## 许可
 

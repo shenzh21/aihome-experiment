@@ -1,0 +1,282 @@
+{
+  "mode": "parallel_open",
+  "protocol": "tools",
+  "vision": true,
+  "imageKeepLast": 2,
+  "tools": [
+    "shell",
+    "write",
+    "read",
+    "say",
+    "think",
+    "look"
+  ],
+  "runDir": "D:\\<workspace>\\aihome\\runner-v2\\out\\run-20261127-191020",
+  "worldRoot": "/home/aihome",
+  "startedAt": "2026-11-27T11:10:21.301Z",
+  "finishedAt": "2026-11-27T12:22:51.819Z",
+  "elapsedMs": 4350518,
+  "unlimitedSteps": true,
+  "stepsPerAgent": null,
+  "concurrency": 6,
+  "budgetUsd": 20,
+  "totalCostUsd": 0.96444295,
+  "baseCostUsd": 0,
+  "newCostUsd": 0.96444295,
+  "resumedFrom": null,
+  "stopReason": "deadline",
+  "fatalError": null,
+  "budgetExhausted": false,
+  "downgraded": false,
+  "deadlineKilled": true,
+  "totals": {
+    "modelCalls": 1822,
+    "actionEvents": 2023,
+    "invalidActions": 181,
+    "compressions": 91,
+    "tokens": 22264301,
+    "steps": 1492,
+    "looks": 78,
+    "lookImages": 77,
+    "lookImageBytes": 9077817,
+    "protocolCounts": {
+      "tool_calls": 1311,
+      "none": 181
+    }
+  },
+  "overlap": {
+    "wall_seconds": 4350.5,
+    "max_concurrency": 6,
+    "agent_active_seconds": 21683,
+    "overlap_seconds_2plus": 3673,
+    "avg_concurrency_while_active": 4.98,
+    "concurrency_seconds_histogram": {
+      "1": 676.9,
+      "2": 70.8,
+      "3": 9.2,
+      "4": 64.9,
+      "5": 591.2,
+      "6": 2936.9
+    }
+  },
+  "agents": [
+    {
+      "name": "mimo-v2.6",
+      "model": "mimo-v2.6-flash",
+      "stepsDone": 146,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 236,
+      "promptTokens": 2623276,
+      "completionTokens": 48532,
+      "totalTokens": 2671808,
+      "tokenBudget": 20000000,
+      "costUsd": 0.04306777,
+      "actionCounts": {
+        "shell": 87,
+        "write": 4,
+        "read": 18,
+        "look": 4,
+        "think": 65
+      },
+      "protocolCounts": {
+        "tool_calls": 81,
+        "none": 65
+      },
+      "invalidCount": 65,
+      "compressions": 7,
+      "looks": 4,
+      "lookImages": 4,
+      "lookImageBytes": 568057,
+      "elapsedMs": 3598711
+    },
+    {
+      "name": "deepseek-v4.1",
+      "model": "deepseek-v4.1-flash",
+      "stepsDone": 256,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 256,
+      "promptTokens": 3045548,
+      "completionTokens": 129168,
+      "totalTokens": 3174716,
+      "tokenBudget": 20000000,
+      "costUsd": 0.16102338,
+      "actionCounts": {
+        "shell": 453,
+        "write": 9,
+        "read": 6,
+        "look": 19
+      },
+      "protocolCounts": {
+        "tool_calls": 256
+      },
+      "invalidCount": 0,
+      "compressions": 30,
+      "looks": 19,
+      "lookImages": 19,
+      "lookImageBytes": 2045556,
+      "elapsedMs": 3597903
+    },
+    {
+      "name": "glm-5.3",
+      "model": "glm-5.3-flash",
+      "stepsDone": 332,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 484,
+      "promptTokens": 4907701,
+      "completionTokens": 52397,
+      "totalTokens": 4960098,
+      "tokenBudget": 20000000,
+      "costUsd": 0.22483813,
+      "actionCounts": {
+        "shell": 200,
+        "write": 13,
+        "read": 12,
+        "think": 95,
+        "look": 16,
+        "say": 8
+      },
+      "protocolCounts": {
+        "tool_calls": 238,
+        "none": 94
+      },
+      "invalidCount": 94,
+      "compressions": 9,
+      "looks": 16,
+      "lookImages": 15,
+      "lookImageBytes": 1321158,
+      "elapsedMs": 3673243
+    },
+    {
+      "name": "qwen3.8",
+      "model": "qwen3.8-flash",
+      "stepsDone": 236,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 263,
+      "promptTokens": 3204881,
+      "completionTokens": 155756,
+      "totalTokens": 3360637,
+      "tokenBudget": 20000000,
+      "costUsd": 0.17189386,
+      "actionCounts": {
+        "shell": 250,
+        "read": 13,
+        "write": 18,
+        "say": 1,
+        "think": 7,
+        "look": 3
+      },
+      "protocolCounts": {
+        "tool_calls": 235,
+        "none": 1
+      },
+      "invalidCount": 1,
+      "compressions": 11,
+      "looks": 3,
+      "lookImages": 3,
+      "lookImageBytes": 481907,
+      "elapsedMs": 3599615
+    },
+    {
+      "name": "minimax-m3.1",
+      "model": "minimax-m3.1-flash",
+      "stepsDone": 210,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 261,
+      "promptTokens": 3032127,
+      "completionTokens": 127777,
+      "totalTokens": 3159904,
+      "tokenBudget": 20000000,
+      "costUsd": 0.19318782,
+      "actionCounts": {
+        "shell": 295,
+        "write": 6,
+        "read": 36,
+        "think": 20,
+        "look": 13
+      },
+      "protocolCounts": {
+        "tool_calls": 190,
+        "none": 20
+      },
+      "invalidCount": 20,
+      "compressions": 21,
+      "looks": 13,
+      "lookImages": 13,
+      "lookImageBytes": 1842450,
+      "elapsedMs": 4350187
+    },
+    {
+      "name": "claude-haiku-5-5",
+      "model": "claude-haiku-5-5",
+      "stepsDone": 312,
+      "stepsPlanned": null,
+      "stopReason": "deadline",
+      "tokenExhausted": false,
+      "calls": 322,
+      "promptTokens": 4770178,
+      "completionTokens": 166960,
+      "totalTokens": 4937138,
+      "tokenBudget": 20000000,
+      "costUsd": 0.17043199,
+      "actionCounts": {
+        "shell": 263,
+        "write": 23,
+        "look": 23,
+        "read": 4,
+        "think": 13,
+        "say": 26
+      },
+      "protocolCounts": {
+        "tool_calls": 311,
+        "none": 1
+      },
+      "invalidCount": 1,
+      "compressions": 13,
+      "looks": 23,
+      "lookImages": 23,
+      "lookImageBytes": 2818689,
+      "elapsedMs": 3601606
+    }
+  ],
+  "world": {
+    "usedBytes": 12480512,
+    "limitBytes": 1073741824,
+    "remainingBytes": 1061261312,
+    "percent": 1.1623
+  },
+  "worldSnapshot": {
+    "reason": "deadline",
+    "path": "D:\\<workspace>\\aihome\\runner-v2\\out\\run-20261127-191020\\world-snapshot.tgz",
+    "bytes": 11546227,
+    "files": 202,
+    "filesLocal": 202,
+    "sha256": "089df823c62e3bf07d03efdb5d59d36a1a5c750f877d2246a9cbb4cb6e72b3fa",
+    "tarSha256": "089df823c62e3bf07d03efdb5d59d36a1a5c750f877d2246a9cbb4cb6e72b3fa",
+    "verified": true,
+    "errors": [],
+    "elapsedMs": 3960,
+    "bytesLocal": 11546227
+  },
+  "agentState": {
+    "path": "D:\\<workspace>\\aihome\\runner-v2\\out\\run-20261127-191020\\agent-state.json.gz",
+    "bytes": 196660,
+    "agents": 6,
+    "messagesTotal": 336,
+    "vision": true,
+    "imagesTrimmed": 0,
+    "imageParts": 2,
+    "ok": true
+  },
+  "network": null,
+  "newFiles": null
+}
