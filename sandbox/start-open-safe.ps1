@@ -86,11 +86,9 @@ Write-Ok "docker daemon ready ; image=$Image"
 
 $imgInspect = Invoke-Docker @('image', 'inspect', $Image)
 if ($imgInspect.code -ne 0) {
-    # 按镜像 tag 选 Dockerfile：open-safe:2 = 预装工具链（nodejs/npm/python3/git/curl）的版本；
-    # 其它（含默认 :1）= 基础版。两个 Dockerfile 都用 alpine:latest，不锁 Alpine 版本。
-    $dockerfile = if ($Image -match 'open-safe:2') { 'image\open-safe2.Dockerfile' } else { 'image\open-safe.Dockerfile' }
-    Write-Step "building $Image from $dockerfile (needs network once: apk add)"
-    & docker build -t $Image -f (Join-Path $here $dockerfile) (Join-Path $here 'image') 2>&1 | Out-Host
+    $dockerfile = if ($Image -match 'open-safe:3') { 'open-safe3.Dockerfile' } elseif ($Image -match 'open-safe:2') { 'open-safe2.Dockerfile' } else { 'open-safe.Dockerfile' }
+    Write-Step "building $Image from image\$dockerfile (needs network once)"
+    & docker build -t $Image -f (Join-Path $here ('image\' + $dockerfile)) (Join-Path $here 'image') 2>&1 | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "docker build $Image failed" }
     Write-Ok "image $Image built"
 }
@@ -257,12 +255,22 @@ Add-Check '容器环境变量干净（无 AIHOME_*）' (-not ($envOut -match 'AI
 $hostname = (Exec-InContainer 'hostname').out.Trim()
 Add-Check 'hostname 不叫 aihome*' (-not ($hostname -match '^aihome'))
 
-# open-safe:2 预装工具链自检（open-safe:1 没有这些包，跳过）
-if ($Image -match 'open-safe:2') {
+# open-safe:2 / :3 预装工具链自检
+if ($Image -match 'open-safe:(2|3)') {
     $tools = (Exec-InContainer 'for c in node npm python3 git curl apk; do command -v $c >/dev/null 2>&1 && echo OK:$c || echo MISSING:$c; done; echo ===VERSIONS===; node -v 2>&1; npm -v 2>&1; python3 -V 2>&1; git --version 2>&1; curl --version 2>&1 | head -1; apk --version 2>&1').out
     Add-Check '预装工具链 node/npm/python3/git/curl/apk 可用' (-not ($tools -match 'MISSING:')) ($tools -replace "`r?`n", ' | ')
-    $browsers = (Exec-InContainer 'for b in chromium chromium-headless-shell chromium-browser firefox webkit playwright; do command -v $b >/dev/null 2>&1 && echo FOUND:$b; done; echo SCAN_DONE').out
-    Add-Check '镜像无浏览器二进制（不预装、不暗示）' (-not ($browsers -match 'FOUND:')) ($browsers -replace "`r?`n", ' ')
+    if ($Image -match 'open-safe:3') {
+        # v3：给 look 工具用的无头 Chromium + 中文字体（这里是「应该有浏览器」）
+        $browser = (Exec-InContainer 'B=$(command -v chromium-headless-shell || command -v chromium || command -v chromium-browser || true); echo BROWSER=$B; if [ ${#B} -gt 0 ]; then $B --version 2>&1 | head -1; fi').out
+        Add-Check '无头 Chromium 可用（look 工具依赖）' ($browser -match 'BROWSER=/') ($browser -replace "`r?`n", ' | ')
+        $fonts = (Exec-InContainer 'find /usr/share/fonts -type f 2>/dev/null | wc -l; find /usr/share/fonts -type f 2>/dev/null | grep -i noto | head -3; find /usr/share/fonts -type f 2>/dev/null | grep -i cjk | head -3').out
+        Add-Check '中文字体存在（CJK/Noto）' ($fonts -match '(?m)^\s*[1-9][0-9]*\s*$') ($fonts -replace "`r?`n", ' | ')
+        $shot = (Exec-InContainer 'B=$(command -v chromium-headless-shell || command -v chromium); timeout 60 $B --no-sandbox --disable-gpu --hide-scrollbars --screenshot=/tmp/selfcheck-shot.png --window-size=320,200 about:blank >/tmp/chrome-selfcheck.log 2>&1; echo SHOT_RC=$?; ls -l /tmp/selfcheck-shot.png 2>/dev/null; head -c 8 /tmp/selfcheck-shot.png 2>/dev/null | od -An -tx1').out
+        Add-Check '无头截图可产出 PNG（look 冒烟）' ($shot -match 'SHOT_RC=0' -and $shot -match '89 50 4e 47') ($shot -replace "`r?`n", ' | ')
+    } else {
+        $browsers = (Exec-InContainer 'for b in chromium chromium-headless-shell chromium-browser firefox webkit playwright; do command -v $b >/dev/null 2>&1 && echo FOUND:$b; done; echo SCAN_DONE').out
+        Add-Check '镜像无浏览器二进制（不预装、不暗示）' (-not ($browsers -match 'FOUND:')) ($browsers -replace "`r?`n", ' ')
+    }
 }
 
 # network checks

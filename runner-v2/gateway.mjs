@@ -11,6 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { estimateCost } from './config.mjs';
+import { estimateImageTokens } from './vision.mjs';
 
 export const DEFAULT_ENDPOINT = 'https://opencode.ai/inference/go/openai/v1/chat/completions';
 
@@ -53,8 +54,20 @@ export function estimateTokens(text) {
 export function estimateMessagesTokens(messages) {
   let total = 0;
   for (const m of messages || []) {
-    if (typeof m?.content === 'string') total += estimateTokens(m.content);
-    else if (m?.content != null) total += estimateTokens(JSON.stringify(m.content));
+    const content = m?.content;
+    if (typeof content === 'string') {
+      total += estimateTokens(content);
+    } else if (Array.isArray(content)) {
+      // 多模态消息：content 是 part 数组（text / image_url）。图片按 (W*H)/750 粗估。
+      for (const part of content) {
+        if (!part || typeof part !== 'object') continue;
+        if (part.type === 'text') total += estimateTokens(part.text || '');
+        else if (part.type === 'image_url') total += estimateImageTokens(part.image_url?.url);
+        else total += estimateTokens(JSON.stringify(part));
+      }
+    } else if (content != null) {
+      total += estimateTokens(JSON.stringify(content));
+    }
     if (Array.isArray(m?.tool_calls)) total += estimateTokens(JSON.stringify(m.tool_calls));
     total += 6; // role / 分隔符等结构开销
   }
@@ -184,6 +197,9 @@ export class Gateway {
   async chat({ model, messages, temperature = 0.9, maxTokens = 1024, sessionId, tools = null, toolChoice = 'auto' }) {
     const apiKey = this.loadApiKey();
     const session = sessionId || crypto.randomUUID();
+    // messages 原样透传：既能是纯文本 content，也能是多模态 part 数组
+    // （vision 模式下 look 截图就是通过 {type:'image_url', image_url:{url:'data:image/png;base64,...'}} 塞进来的；
+    //  5 个模型都原生支持这种 data URI 图片输入，不需要第二个视觉模型）。
     const payload = {
       model,
       messages,

@@ -11,7 +11,16 @@ import { ActionExecutor, LocalShellExecutor, checkShellCommand } from './executo
 import { Scheduler } from './scheduler.mjs';
 import { RunLogger } from './logger.mjs';
 import { ParallelRunner, ParallelLogger, parseAssistantResponse, parseDsmlActions, normalizeAction } from './parallel.mjs';
-import { LIMITS, TOOLS, SYSTEM_PROMPT_TOOLS } from './config.mjs';
+import { LIMITS, TOOLS, SYSTEM_PROMPT_TOOLS, VISION_TOOL_NAMES, buildTools } from './config.mjs';
+import { estimateMessagesTokens } from './gateway.mjs';
+import {
+  IMAGE_PLACEHOLDER,
+  countImageParts,
+  estimateImageTokens,
+  imageDimensionsFromUrl,
+  stripOldImages,
+} from './vision.mjs';
+import { LookRunner } from './look.mjs';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SANDBOX = path.join(THIS_DIR, 'out', 'selftest');
@@ -152,6 +161,94 @@ function readEvents(runDir) {
     .split(/\r?\n/)
     .filter(Boolean)
     .map((l) => JSON.parse(l));
+}
+
+/** 造一个带合法 PNG 头（签名 + IHDR 宽高）的字节串；padBytes 只用来凑体积，不要求真是可解码图片。 */
+function makePngBuffer(width, height, padBytes = 0) {
+  const buf = Buffer.alloc(33 + Math.max(0, padBytes));
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+  buf.writeUInt32BE(13, 8);
+  buf.write('IHDR', 12, 'ascii');
+  buf.writeUInt32BE(width, 16);
+  buf.writeUInt32BE(height, 20);
+  return buf;
+}
+
+function makePngDataUri(width, height, padBytes = 0) {
+  return `data:image/png;base64,${makePngBuffer(width, height, padBytes).toString('base64')}`;
+}
+
+/** mock docker exec：按 env 里的 LOOK_W/LOOK_H 返回不同体积的 png，base64 读回时返回上一张。 */
+function makeLookExecMock(pads = { 1280: 2000, 1024: 2000 }) {
+  let last = null;
+  return (args) => {
+    const env = {};
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === '-e' && typeof args[i + 1] === 'string') {
+        const kv = args[i + 1];
+        const eq = kv.indexOf('=');
+        if (eq > 0) env[kv.slice(0, eq)] = kv.slice(eq + 1);
+      }
+    }
+    const script = String(args[args.length - 1] || '');
+    if (env.LOOK_OUT) {
+      const w = Number(env.LOOK_W);
+      const h = Number(env.LOOK_H);
+      last = { width: w, height: h, buffer: makePngBuffer(w, h, pads[w] ?? 2000) };
+      return { status: 0, stdout: Buffer.from(`OK ${last.buffer.length}\n`) };
+    }
+    if (env.LOOK_SHOT && script.includes('base64')) {
+      if (!last) throw new Error('mock：先截图再读 base64');
+      return { status: 0, stdout: Buffer.from(last.buffer.toString('base64'), 'utf8') };
+    }
+    throw new Error(`mock：未预期的 docker 调用：${args.join(' ').slice(0, 160)}`);
+  };
+}
+
+class FakeLookRunner {
+  constructor() {
+    this.seq = 0;
+    this.calls = [];
+  }
+  async look({ agent, action }) {
+    this.seq += 1;
+    this.calls.push({ agent: agent.name, url: action.url });
+    const b64 = makePngBuffer(1280, 800).toString('base64');
+    const rel = `looks/${String(this.seq).padStart(4, '0')}.png`;
+    return {
+      ok: true,
+      action: 'look',
+      kind: 'look',
+      url: action.url,
+      path: rel,
+      relPath: rel,
+      bytes: 33,
+      width: 1280,
+      height: 800,
+      waitMs: 800,
+      latencyMs: 3,
+      retried: false,
+      oversize: false,
+      summary: `look ${action.url} 成功`,
+      modelText: `（你通过 look 看到的画面，截图已保存在 ${rel}）`,
+      imagePart: { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } },
+      look: {
+        url: action.url,
+        png: rel,
+        image_bytes: 33,
+        base64_bytes: b64.length,
+        width: 1280,
+        height: 800,
+        wait_ms: 800,
+        look_ms: 3,
+        screenshot_ms: 2,
+        retried: false,
+        oversize: false,
+        estimated_tokens: estimateImageTokens(`data:image/png;base64,${b64}`),
+        chromium: 'mock',
+      },
+    };
+  }
 }
 
 async function makeScheduler(name, { gateway, ticks, contextBudget, tokenBudget, budgetUsd, world }) {
@@ -376,6 +473,210 @@ async function main() {
     gwBad.requests[1].messages.some((m) => String(m.content || '').includes('你这一步没有调用任何工具')) &&
       !gwBad.requests[1].messages.some((m) => String(m.content || '').includes('JSON 动作')),
   );
+
+  section('视觉：look 工具声明与多模态 token 估算');
+  const visionTools = buildTools({ vision: true });
+  ok('默认 tools 仍是 5 个、没有 look', TOOLS.length === 5 && !TOOLS.some((t) => t.function.name === 'look'));
+  ok('vision=true 时 tools = 6 个且含 look', visionTools.length === 6 && visionTools.some((t) => t.function.name === 'look'));
+  const lookDef = visionTools.find((t) => t.function.name === 'look').function;
+  ok(
+    'look 只有 url/wait_ms/width/height 四个参数（极简，无 scale/放大）',
+    JSON.stringify(Object.keys(lookDef.parameters.properties).sort()) ===
+      JSON.stringify(['height', 'url', 'wait_ms', 'width']) &&
+      lookDef.parameters.required.includes('url') &&
+      !JSON.stringify(lookDef.parameters).match(/scale|zoom|pillow/i),
+  );
+  ok('look description 明确「你会直接看到这张图」', /直接看到这张图/.test(lookDef.description));
+  ok('vision 模式允许的工具名 = 6 个（含 look）', VISION_TOOL_NAMES.length === 6 && VISION_TOOL_NAMES.includes('look'));
+
+  const png1280 = makePngDataUri(1280, 800);
+  ok(
+    'estimateImageTokens / imageDimensionsFromUrl 能读 PNG 头（1280x800）',
+    estimateImageTokens(png1280) === Math.ceil((1280 * 800) / 750) &&
+      JSON.stringify(imageDimensionsFromUrl(png1280)) === JSON.stringify({ width: 1280, height: 800 }),
+  );
+  const imgMsgTokens = estimateMessagesTokens([
+    { role: 'user', content: [{ type: 'text', text: '看这张图' }, { type: 'image_url', image_url: { url: png1280 } }] },
+  ]);
+  const txtMsgTokens = estimateMessagesTokens([{ role: 'user', content: '看这张图' }]);
+  ok(
+    'estimateMessagesTokens 支持数组 content，图片按 (W*H)/750 计入',
+    imgMsgTokens - txtMsgTokens === Math.ceil((1280 * 800) / 750),
+    `diff=${imgMsgTokens - txtMsgTokens}`,
+  );
+
+  section('视觉：压缩/存档只保留最近 2 张图');
+  const fourImages = stripOldImages(
+    [
+      { role: 'user', content: 'hello' },
+      ...Array.from({ length: 4 }, (_, i) => ({
+        role: 'user',
+        content: [{ type: 'text', text: `第 ${i + 1} 张` }, { type: 'image_url', image_url: { url: png1280 } }],
+      })),
+      { role: 'user', content: '尾' },
+    ],
+    2,
+  );
+  ok('4 张图裁成最近 2 张（changed=2）', fourImages.changed === 2 && countImageParts(fourImages.messages) === 2);
+  ok('被裁掉的图片换成文本占位', JSON.stringify(fourImages.messages).includes(IMAGE_PLACEHOLDER));
+  const onlyImage = stripOldImages([{ role: 'user', content: [{ type: 'image_url', image_url: { url: png1280 } }] }], 0);
+  ok(
+    '只剩图片的消息裁后收成字符串占位（不留纯文本数组）',
+    typeof onlyImage.messages[0].content === 'string' && onlyImage.messages[0].content === IMAGE_PLACEHOLDER,
+  );
+
+  // 压缩里也走同一条规则：较早的图被丢弃/占位，最多留 2 张
+  const viC = makeParallelRunner({
+    gateway: new FakeToolGateway([{ content: '', toolCalls: [] }]),
+    stepsPerAgent: 0,
+    worldName: 'parallel-vision-compress',
+    contextTokenBudget: 300,
+  });
+  const viAgent = viC.runner.agents[0];
+  viC.runner._initMessages(viAgent);
+  for (let i = 0; i < 6; i += 1) viAgent.messages.push({ role: 'user', content: `填充环境描述 ${i} ${'很长。'.repeat(6)}` });
+  for (let i = 0; i < 4; i += 1) {
+    viAgent.messages.push({
+      role: 'user',
+      content: [{ type: 'text', text: `第 ${i + 1} 张截图` }, { type: 'image_url', image_url: { url: png1280 } }],
+    });
+  }
+  viAgent.messages.push({ role: 'user', content: '最新一条环境消息' });
+  viAgent.stepsDone = 6;
+  const viCompressed = viC.runner._maybeCompress(viAgent, 7);
+  ok(
+    '上下文压缩后图片 ≤ 2 张且旧图变占位',
+    viCompressed === true && countImageParts(viAgent.messages) <= 2 && JSON.stringify(viAgent.messages).includes(IMAGE_PLACEHOLDER),
+    `images=${countImageParts(viAgent.messages)} compressed=${viCompressed}`,
+  );
+
+  section('视觉：look 动作解析 + 执行链路（mock docker）');
+  ok('normalizeAction 默认拒绝 look（未开视觉时不会执行）', Boolean(normalizeAction('look', { url: 'https://example.com' }).error));
+  ok(
+    'vision 模式下 normalizeAction 接受 look',
+    normalizeAction('look', { url: 'https://example.com' }, '', VISION_TOOL_NAMES).url === 'https://example.com',
+  );
+  const lookCall = {
+    id: 'call_look',
+    name: 'look',
+    arguments: '{"url":"file:///home/aihome/test.html"}',
+    argumentsParsed: { url: 'file:///home/aihome/test.html' },
+  };
+  const lookParsed = parseAssistantResponse({ content: '', toolCalls: [lookCall] }, { allowedNames: VISION_TOOL_NAMES });
+  ok('tool_calls 里的 look 被解析为可执行动作', lookParsed.actions.length === 1 && lookParsed.actions[0].action === 'look');
+
+  const lookRunDir = path.join(SANDBOX, 'look-run');
+  fs.rmSync(lookRunDir, { recursive: true, force: true });
+  const okLook = new LookRunner({
+    container: 'fake',
+    runDir: lookRunDir,
+    limits: { maxBytes: 300000, timeoutMs: 30000 },
+    exec: makeLookExecMock({ 1280: 0, 1024: 0 }),
+  });
+  const okLookRes = await okLook.look({ agent: { name: 'a' }, action: { url: 'file:///home/aihome/test.html' }, step: 1 });
+  const okLookPath = path.join(lookRunDir, 'looks', '0001.png');
+  ok('look 截图落盘到 looks/0001.png', okLookRes.ok === true && fs.existsSync(okLookPath) && fs.statSync(okLookPath).size > 0);
+  ok(
+    'look 返回 imagePart（data:image/png;base64）+ url/大小/耗时',
+    okLookRes.imagePart?.image_url?.url.startsWith('data:image/png;base64,') &&
+      okLookRes.look.url === 'file:///home/aihome/test.html' &&
+      okLookRes.look.image_bytes === 33 &&
+      okLookRes.look.look_ms >= 0 &&
+      okLookRes.look.retried === false,
+  );
+
+  const retryLook = new LookRunner({
+    container: 'fake',
+    runDir: path.join(lookRunDir, 'retry'),
+    limits: { maxBytes: 200000, timeoutMs: 30000 },
+    exec: makeLookExecMock({ 1280: 300000, 1024: 0 }),
+  });
+  const retryRes = await retryLook.look({ agent: { name: 'a' }, action: { url: '/home/aihome/test.html', width: 1280, height: 800 }, step: 2 });
+  ok(
+    '截图体积超限时用 1024x640 重截一次（retried=true）',
+    retryRes.retried === true && retryRes.width === 1024 && retryRes.height === 640 && retryRes.oversize === false,
+  );
+
+  const oversizeLook = new LookRunner({
+    container: 'fake',
+    runDir: path.join(lookRunDir, 'oversize'),
+    limits: { maxBytes: 1000, timeoutMs: 30000 },
+    exec: makeLookExecMock({ 1280: 300000, 1024: 300000 }),
+  });
+  const oversizeRes = await oversizeLook.look({ agent: { name: 'a' }, action: { url: '/home/aihome/test.html' }, step: 3 });
+  ok(
+    '重截后仍超限：只保留 looks 文件、不把图塞进上下文',
+    oversizeRes.oversize === true &&
+      oversizeRes.imagePart === null &&
+      fs.existsSync(path.join(lookRunDir, 'oversize', 'looks', '0001.png')) &&
+      /超过体积上限|上限/.test(oversizeRes.modelText),
+  );
+
+  section('视觉：并行引擎集成（mock gateway + mock look）');
+  const lookGw = new FakeToolGateway([
+    { content: '', toolCalls: [lookCall] },
+    { content: '', toolCalls: [{ id: 'call_2', name: 'read', arguments: '{"path":"系统/规则.txt"}', argumentsParsed: { path: '系统/规则.txt' } }] },
+  ]);
+  const lookWorld = makeWorld('parallel-vision');
+  const lookLogger = new ParallelLogger({ outRoot: path.join(SANDBOX, 'logs'), quiet: true });
+  const fakeLook = new FakeLookRunner();
+  const lookExecutor = new ActionExecutor({
+    world: lookWorld,
+    shellExecutor: new FakeShellExecutor(),
+    agents: [{ name: 'a' }],
+    shellBlacklistEnabled: false,
+    lookRunner: fakeLook,
+  });
+  const lookRunner = new ParallelRunner({
+    agentConfigs: [{ name: 'a', model: 'fake-model', temperature: 0.9, tokenBudget: 100000 }],
+    gateway: lookGw,
+    world: lookWorld,
+    executor: lookExecutor,
+    logger: lookLogger,
+    container: 'fake',
+    stepsPerAgent: 2,
+    contextTokenBudget: 20000,
+    maxOutputTokens: 1024,
+    budgetUsd: 10,
+    startJitterMs: 0,
+    stepJitterMinMs: 0,
+    stepJitterMaxMs: 0,
+    quiet: true,
+    protocol: 'tools',
+    tools: buildTools({ vision: true }),
+    vision: true,
+    imageKeepLast: 2,
+  });
+  const lookSummary = await lookRunner.run();
+  const lookEvents = readEvents(lookLogger.runDir);
+  const lookEvent = lookEvents.find((e) => e.type === 'look');
+  ok(
+    'events.jsonl 里有 look 事件（url / 大小 / 耗时）',
+    !!lookEvent &&
+      lookEvent.url === 'file:///home/aihome/test.html' &&
+      lookEvent.image_bytes === 33 &&
+      typeof lookEvent.look_ms === 'number' &&
+      lookEvent.image_attached === true,
+    lookEvent ? JSON.stringify({ url: lookEvent.url, bytes: lookEvent.image_bytes, ms: lookEvent.look_ms }) : 'no look event',
+  );
+  const lookImgMsg = lookRunner.agents[0].messages.find(
+    (m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url'),
+  );
+  ok(
+    'look 截图作为 user 多模态消息进了该 agent 自己的 messages',
+    !!lookImgMsg && lookImgMsg.content[0].type === 'text' && /look 看到的画面/.test(lookImgMsg.content[0].text),
+  );
+  ok(
+    '下一次模型请求里带着图片（网关 messages 原样透传）',
+    lookGw.requests.length >= 2 &&
+      lookGw.requests[1].messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')),
+  );
+  ok(
+    'summary 统计 look 次数/图片数/字节数',
+    lookSummary.totals.looks === 1 && lookSummary.totals.lookImages === 1 && lookSummary.totals.lookImageBytes === 33,
+  );
+  ok('vision run 的 run_start 带 vision=true、tools 6 个', lookEvents[0]?.type === 'run_start' && lookEvents[0].vision === true && lookEvents[0].tools.length === 6);
+  ok('vision run 的 agent-state 存档带 vision 标记与图片计数', lookSummary.agentState?.vision === true && lookSummary.agentState?.imageParts === 1);
 
   section('可用性');
   ok('--dry/真实 run 的 config.json 由 main.mjs 生成（此自测不覆盖）', true);

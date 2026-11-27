@@ -25,9 +25,11 @@ import {
   ACTION_INTERFACE_TOOLS,
   TOOLS,
   TOOL_NAMES,
+  VISION_TOOL_NAMES,
   MAX_TOOL_CALLS_PER_STEP,
 } from './config.mjs';
 import { estimateMessagesTokens, extractJson, GatewayError } from './gateway.mjs';
+import { countImageParts, stripOldImages } from './vision.mjs';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
@@ -58,13 +60,17 @@ export function formatActionCall(action) {
 }
 
 /**
- * 规整单个动作：名字必须是 shell/write/read/say/think 之一。
+ * 规整单个动作：名字必须是 shell/write/read/say/think（vision 模式下还有 look）。
  * arguments 不是合法 JSON 时按字符串容错（shell→cmd / think→content），返回 { error } 表示不可执行。
+ * @param {string} name
+ * @param {object|string} args
+ * @param {string} rawArguments
+ * @param {readonly string[]} allowedNames 允许的工具名（默认 TOOL_NAMES；vision 传 VISION_TOOL_NAMES）
  */
-export function normalizeAction(name, args, rawArguments = '') {
+export function normalizeAction(name, args, rawArguments = '', allowedNames = TOOL_NAMES) {
   const n = String(name || '').trim().toLowerCase();
-  if (!TOOL_NAMES.includes(n)) {
-    return { error: `不支持的 action/tool：${JSON.stringify(name)}（可用：${TOOL_NAMES.join(' / ')}）` };
+  if (!allowedNames.includes(n)) {
+    return { error: `不支持的 action/tool：${JSON.stringify(name)}（可用：${allowedNames.join(' / ')}）` };
   }
   let obj = args;
   if (typeof obj === 'string') {
@@ -78,6 +84,7 @@ export function normalizeAction(name, args, rawArguments = '') {
   const fallback = String(rawArguments || (typeof args === 'string' ? args : '')).trim();
   if (n === 'shell') return { action: n, cmd: fallback };
   if (n === 'think') return { action: n, content: fallback };
+  if (n === 'look') return { action: n, url: fallback };
   return { action: n }; // write/read/say 缺字段：交给执行器返回明确失败
 }
 
@@ -85,7 +92,7 @@ export function normalizeAction(name, args, rawArguments = '') {
  * DSML 兜底解析：识别 DeepSeek 的 <｜DSML｜invoke name="shell"> 一类原生工具调用标记。
  * 只从文本里恢复动作，不改变协议选择（protocol 记为 dsml）。
  */
-export function parseDsmlActions(text) {
+export function parseDsmlActions(text, allowedNames = TOOL_NAMES) {
   const raw = String(text ?? '');
   if (!/DSML|invoke\s+name\s*=|tool_calls/i.test(raw)) return [];
   const normalized = raw.replace(/[｜]/g, '|'); // 全角竖线 → 半角
@@ -122,7 +129,7 @@ export function parseDsmlActions(text) {
         normalizedArgs = { content: body.trim() };
       }
     }
-    const action = normalizeAction(name, normalizedArgs);
+    const action = normalizeAction(name, normalizedArgs, '', allowedNames);
     if (!action.error) actions.push(action);
   }
   return actions;
@@ -139,7 +146,7 @@ function tryJsonObject(text) {
 }
 
 /** 文本 JSON 里的一个/一组动作 → 规整后的动作数组（上限 3 个）。 */
-function coerceTextActions(value) {
+function coerceTextActions(value, allowedNames = TOOL_NAMES) {
   if (!value) return [];
   const list = Array.isArray(value) ? value : [value];
   const actions = [];
@@ -147,7 +154,7 @@ function coerceTextActions(value) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const name = typeof item.action === 'string' ? item.action : typeof item.name === 'string' ? item.name : '';
     const { action, name: _name, ...rest } = item;
-    const normalized = normalizeAction(name, rest);
+    const normalized = normalizeAction(name, rest, '', allowedNames);
     if (!normalized.error) actions.push(normalized);
   }
   return actions;
@@ -156,8 +163,9 @@ function coerceTextActions(value) {
 /**
  * 解析一次网关响应，返回 { protocol, actions, toolCallIds, rejected, ignored, returned, raw, text }。
  * 协议优先级：tool_calls → 严格 JSON → 代码围栏 → DSML → 平衡 JSON 对象 → none。
+ * allowedNames：vision 模式传 VISION_TOOL_NAMES（否则 look 会被当成未知工具记 invalid）。
  */
-export function parseAssistantResponse(res) {
+export function parseAssistantResponse(res, { allowedNames = TOOL_NAMES } = {}) {
   const text = typeof res?.content === 'string' ? res.content : '';
   const toolCalls = Array.isArray(res?.toolCalls) ? res.toolCalls : [];
   const empty = { actions: [], toolCallIds: [], rejected: [], ignored: 0, returned: 0, raw: null, text };
@@ -168,7 +176,7 @@ export function parseAssistantResponse(res) {
     const rejected = [];
     for (const tc of toolCalls.slice(0, MAX_TOOL_CALLS_PER_STEP)) {
       const parsedArgs = tc.argumentsParsed && typeof tc.argumentsParsed === 'object' ? tc.argumentsParsed : null;
-      const normalized = normalizeAction(tc.name, parsedArgs ?? tc.arguments);
+      const normalized = normalizeAction(tc.name, parsedArgs ?? tc.arguments, '', allowedNames);
       if (normalized.error) {
         rejected.push({ reason: normalized.error, raw: `${tc.name}(${String(tc.arguments).slice(0, 400)})` });
         continue;
@@ -192,19 +200,19 @@ export function parseAssistantResponse(res) {
   }
 
   // 兜底 1：严格 JSON
-  let actions = coerceTextActions(tryJsonObject(text.trim()));
+  let actions = coerceTextActions(tryJsonObject(text.trim()), allowedNames);
   if (actions.length) return { protocol: 'text_json', actions, toolCallIds: [], rejected: [], ignored: 0, returned: 1, raw: null, text };
   // 兜底 2：代码围栏
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenced) {
-    actions = coerceTextActions(tryJsonObject(fenced[1].trim()));
+    actions = coerceTextActions(tryJsonObject(fenced[1].trim()), allowedNames);
     if (actions.length) return { protocol: 'text_json', actions, toolCallIds: [], rejected: [], ignored: 0, returned: 1, raw: null, text };
   }
   // 兜底 3：DSML / 原生工具调用标记
-  actions = parseDsmlActions(text);
+  actions = parseDsmlActions(text, allowedNames);
   if (actions.length) return { protocol: 'dsml', actions, toolCallIds: [], rejected: [], ignored: 0, returned: actions.length, raw: null, text };
   // 兜底 4：抓第一个平衡 JSON 对象
-  actions = coerceTextActions(extractJson(text));
+  actions = coerceTextActions(extractJson(text), allowedNames);
   if (actions.length) return { protocol: 'text_json', actions, toolCallIds: [], rejected: [], ignored: 0, returned: 1, raw: null, text };
 
   return { protocol: 'none', ...empty };
@@ -314,6 +322,10 @@ export class ParallelAgent {
     this.compressionCount = 0;
     this.intervals = []; // {step, start, end}
     this.jobs = new Map(); // jobId -> {jobId, step, cmd, delivered, exitCode, outputBytes}
+    // 视觉统计（look）
+    this.lookCount = 0;
+    this.lookImages = 0;
+    this.lookImageBytes = 0;
     this.startedAt = null;
     this.finishedAt = null;
     this.tokenExhausted = false;
@@ -345,6 +357,9 @@ export class ParallelRunner {
     protocol = 'tools',
     tools = protocol === 'tools' ? TOOLS : null,
     toolChoice = 'auto',
+    // ---- 视觉（look）----
+    vision = false, // true = tools 里有 look，且多模态消息链路打开
+    imageKeepLast = 2, // 压缩/存档时最多保留最近几张截图（更早的换成文本占位）
     systemPrompt = protocol === 'tools' ? SYSTEM_PROMPT_TOOLS : SYSTEM_PROMPT_PARALLEL,
     interfacePrompt = protocol === 'tools' ? ACTION_INTERFACE_TOOLS : ACTION_INTERFACE_PARALLEL,
     rng = Math.random,
@@ -376,6 +391,9 @@ export class ParallelRunner {
     this.protocol = protocol;
     this.tools = tools;
     this.toolChoice = toolChoice;
+    this.vision = !!vision;
+    this.imageKeepLast = Math.max(0, Number.isFinite(Number(imageKeepLast)) ? Number(imageKeepLast) : 2);
+    this.allowedToolNames = this.vision ? VISION_TOOL_NAMES : TOOL_NAMES;
     this.systemPrompt = systemPrompt;
     this.interfacePrompt = interfacePrompt;
     this.rng = rng;
@@ -433,14 +451,43 @@ export class ParallelRunner {
   /**
    * 保存 agent 会话状态（messages 全量），供 --resume 续跑。
    * 在 snapshotWorld() 之后、docker stop 之前调用（停止路径统一保存）。
+   *
+   * 多模态：存档前把每个 agent 的旧截图裁成文本占位、只保留最近 imageKeepLast 张
+   * （agent-state.json.gz 体积可控；旧图本来就已经落在 runDir/looks/ 里了）。
+   * 被裁剪的数量记在 events / meta 里（agent_state_saved.images_trimmed）。
    */
   saveAgentState(summary = null, worldSnapshot = null) {
+    let imagesTrimmed = 0;
+    const savedAgents = this.agents.map((a) => {
+      const pruned = stripOldImages(a.messages, this.imageKeepLast);
+      imagesTrimmed += pruned.changed;
+      return {
+        name: a.name,
+        model: a.model,
+        temperature: a.temperature,
+        tokenBudget: a.tokenBudget,
+        messages: pruned.messages,
+        totalTokens: a.totalTokens,
+        promptTokens: a.promptTokens,
+        completionTokens: a.completionTokens,
+        calls: a.calls,
+        costUsd: round8(a.costUsd),
+        stepsDone: a.stepsDone,
+        compressionCount: a.compressionCount,
+        protocolCounts: a.protocolCounts || {},
+        invalidCount: a.invalidCount,
+        actionCounts: a.actionCounts || {},
+      };
+    });
     const payload = {
       version: 1,
       runId: path.basename(this.logger.runDir),
       runDir: this.logger.runDir,
       savedAt: new Date().toISOString(),
       protocol: this.protocol,
+      vision: this.vision,
+      imageKeepLast: this.imageKeepLast,
+      imagesTrimmed,
       execStyle: this.runMeta.execStyle || null,
       task: this.runMeta.task || null,
       promptVersion: this.runMeta.promptVersion || null,
@@ -459,23 +506,7 @@ export class ParallelRunner {
             verified: worldSnapshot.verified,
           }
         : null,
-      agents: this.agents.map((a) => ({
-        name: a.name,
-        model: a.model,
-        temperature: a.temperature,
-        tokenBudget: a.tokenBudget,
-        messages: a.messages,
-        totalTokens: a.totalTokens,
-        promptTokens: a.promptTokens,
-        completionTokens: a.completionTokens,
-        calls: a.calls,
-        costUsd: round8(a.costUsd),
-        stepsDone: a.stepsDone,
-        compressionCount: a.compressionCount,
-        protocolCounts: a.protocolCounts || {},
-        invalidCount: a.invalidCount,
-        actionCounts: a.actionCounts || {},
-      })),
+      agents: savedAgents,
       summary: summary
         ? {
             elapsedMs: summary.elapsedMs,
@@ -484,7 +515,7 @@ export class ParallelRunner {
           }
         : null,
     };
-    const result = { path: null, bytes: null, agents: payload.agents.length, messagesTotal: 0 };
+    const result = { path: null, bytes: null, agents: payload.agents.length, messagesTotal: 0, vision: this.vision, imagesTrimmed: 0, imageParts: 0 };
     try {
       const json = Buffer.from(JSON.stringify(payload), 'utf8');
       const gz = zlib.gzipSync(json);
@@ -498,6 +529,9 @@ export class ParallelRunner {
             runId: payload.runId,
             savedAt: payload.savedAt,
             protocol: payload.protocol,
+            vision: payload.vision,
+            imageKeepLast: payload.imageKeepLast,
+            imagesTrimmed: payload.imagesTrimmed,
             execStyle: payload.execStyle,
             task: payload.task,
             promptVersion: payload.promptVersion,
@@ -516,6 +550,8 @@ export class ParallelRunner {
       result.path = gzPath;
       result.bytes = gz.length;
       result.messagesTotal = payload.agents.reduce((n, a) => n + a.messages.length, 0);
+      result.imagesTrimmed = imagesTrimmed;
+      result.imageParts = payload.agents.reduce((n, a) => n + countImageParts(a.messages), 0);
       result.ok = true;
     } catch (err) {
       result.ok = false;
@@ -578,6 +614,22 @@ export class ParallelRunner {
     return lines.join('\n');
   }
 
+  /** 把一条消息压成单行摘要文本（多模态消息只取文字，图片用 [截图] 代表）。 */
+  _digestLine(m) {
+    const role = m.role === 'assistant' ? '动作' : '结果/环境';
+    let text;
+    if (typeof m.content === 'string') text = m.content;
+    else if (Array.isArray(m.content)) {
+      text = m.content
+        .map((p) => (p?.type === 'image_url' ? '[截图]' : p?.type === 'text' ? p.text : ''))
+        .filter(Boolean)
+        .join(' ');
+    } else {
+      text = '';
+    }
+    return `${role}：${oneLine(text, 220)}`;
+  }
+
   _maybeCompress(agent, step) {
     const before = estimateMessagesTokens(agent.messages);
     if (before <= this.contextTokenBudget) return false;
@@ -588,17 +640,18 @@ export class ParallelRunner {
     const middle = agent.messages.slice(2, splitAt);
     if (!middle.length) return false;
     const digest = middle
-      .map((m) => {
-        const role = m.role === 'assistant' ? '动作' : '结果/环境';
-        return `${role}：${oneLine(m.content, 220)}`;
-      })
+      .map((m) => this._digestLine(m))
       .join('\n')
       .slice(0, 900);
-    const candidate = [
+    let candidate = [
       ...head,
       { role: 'user', content: `（较早的行动记录已压缩成摘要；你已行动 ${agent.stepsDone} 次）\n${digest || '（无）'}` },
       ...agent.messages.slice(splitAt),
     ];
+    // 多模态：压缩时把历史里的 image part 换成文本占位，只保留最近 N=imageKeepLast 张截图，
+    // 避免上下文/请求体被截图撑爆（旧图已落盘在 looks/，模型仍可重新 look）。
+    const pruned = stripOldImages(candidate, this.imageKeepLast);
+    candidate = pruned.messages;
     const after = estimateMessagesTokens(candidate);
     if (after >= before) return false;
     agent.messages = candidate;
@@ -611,6 +664,8 @@ export class ParallelRunner {
       after_tokens: after,
       removed_messages: middle.length,
       messages_after: candidate.length,
+      images_replaced: pruned.changed,
+      images_kept: countImageParts(candidate),
       threshold: this.contextTokenBudget,
     });
     return true;
@@ -675,7 +730,15 @@ export class ParallelRunner {
     return true;
   }
 
-  async _pushEnvironment(agent, text) {
+  /**
+   * 追加一条环境消息。带 imagePart 时 content 用多模态 part 数组：
+   * look 的截图就是通过这种方式直接进这个 AI 自己的 messages（下一条 user 消息）。
+   */
+  async _pushEnvironment(agent, text, imagePart = null) {
+    if (imagePart) {
+      agent.messages.push({ role: 'user', content: [{ type: 'text', text }, imagePart] });
+      return;
+    }
     agent.messages.push({ role: 'user', content: text });
   }
 
@@ -758,6 +821,19 @@ export class ParallelRunner {
       const facts = this._worldFacts(agent);
       await this._pushEnvironment(agent, `这是你的第 ${step} 次行动。\n${facts}${jobNotices}`);
       this._maybeCompress(agent, step);
+      if (this.vision) {
+        // 视觉 run 的上下文证据：压缩前后各落一条，便于事后核对「图片有没有把上下文撑爆」
+        await this.logger.event({
+          type: 'context_state',
+          agent: agent.name,
+          step,
+          messages: agent.messages.length,
+          image_parts: countImageParts(agent.messages),
+          estimated_tokens: estimateMessagesTokens(agent.messages),
+          context_token_budget: this.contextTokenBudget,
+          compressions: agent.compressionCount,
+        });
+      }
 
       let res;
       try {
@@ -779,7 +855,7 @@ export class ParallelRunner {
         return;
       }
       track(res);
-      let active = { res, parsed: parseAssistantResponse(res) };
+      let active = { res, parsed: parseAssistantResponse(res, { allowedNames: this.allowedToolNames }) };
       let repaired = false;
 
       // 一次响应里没有有效动作：记 invalid，注入一条提醒，重试一次（同一请求，带 tools）。
@@ -788,7 +864,7 @@ export class ParallelRunner {
         agent.messages.push({ role: 'assistant', content: res.content || '（空回复）' });
         await this._pushEnvironment(
           agent,
-          '你这一步没有调用任何工具，本步算作空动作；可用工具是 shell / write / read / say / think。',
+          `你这一步没有调用任何工具，本步算作空动作；可用工具是 ${this.allowedToolNames.join(' / ')}。`,
         );
         let res2;
         try {
@@ -798,7 +874,7 @@ export class ParallelRunner {
           return;
         }
         track(res2);
-        active = { res: res2, parsed: parseAssistantResponse(res2) };
+        active = { res: res2, parsed: parseAssistantResponse(res2, { allowedNames: this.allowedToolNames }) };
         repaired = true;
         if (!active.parsed.actions.length) {
           await this._logInvalid(agent, step, 'repair', active.parsed, res2);
@@ -915,6 +991,34 @@ export class ParallelRunner {
           ended_at: new Date(endedAt).toISOString(),
           ...(first && parsed.protocol === 'tool_calls' && parsed.raw ? { tool_calls_raw: clip(parsed.raw, 1200) } : {}),
         });
+        // 视觉：look 单独记一条事件（url / 截图大小 / 耗时 / 是否真的把图塞进上下文）
+        if (normalized.action === 'look' && result.look) {
+          await this.logger.event({
+            type: 'look',
+            agent: agent.name,
+            step,
+            ok: result.ok !== false,
+            url: result.look.url,
+            png: result.look.png,
+            image_bytes: result.look.image_bytes,
+            base64_bytes: result.look.base64_bytes,
+            width: result.look.width,
+            height: result.look.height,
+            wait_ms: result.look.wait_ms,
+            look_ms: result.look.look_ms,
+            screenshot_ms: result.look.screenshot_ms,
+            retried: result.look.retried,
+            oversize: result.look.oversize,
+            estimated_tokens: result.look.estimated_tokens,
+            image_attached: !!result.imagePart,
+            latency_ms: endedAt - t0,
+          });
+          agent.lookCount += 1;
+          if (result.imagePart) {
+            agent.lookImages += 1;
+            agent.lookImageBytes += Number(result.look.image_bytes) || 0;
+          }
+        }
         executed.push({ normalized, result });
       }
 
@@ -932,6 +1036,17 @@ export class ParallelRunner {
           )}`,
       );
       await this._pushEnvironment(agent, `（你的第 ${step} 次行动结果）\n${resultBlocks.join('\n\n')}`);
+
+      // 视觉：look 的截图作为下一条 user 多模态消息追加进这个 AI 自己的 messages。
+      // 这就是「AI 自己看画面」的全部秘密——不需要第二个视觉模型，也不需要转文字。
+      for (const { normalized, result } of executed) {
+        if (normalized.action !== 'look' || !result.imagePart) continue;
+        await this._pushEnvironment(
+          agent,
+          `（你通过 look 看到的画面，截图已保存在 ${result.relPath || result.path || 'looks/'}）`,
+          result.imagePart,
+        );
+      }
 
       const endedAt = Date.now();
       agent.intervals.push({ step, start: t0, end: endedAt });
@@ -1188,6 +1303,9 @@ echo "SHA=$(sha256sum ${containerTmp} | awk '{print $1}')"`,
     await this.logger.header([
       `- 模式：并行独立循环（${this.agents.length} 条循环 × 每人 ${this.stepsPerAgent} 步，无全局 tick，无 wait）`,
       `- 住户：${this.agents.map((a) => `${a.name}（${a.model}）`).join('、')}`,
+      ...(this.vision
+        ? [`- 视觉：look 已启用（容器内 chromium-headless-shell 截图 → 作为 image_url 追加进该住户自己的 messages；压缩/存档只保留最近 ${this.imageKeepLast} 张）`]
+        : []),
       `- 预算：$${this.budgetUsd}（软上限 ${(this.softBudgetRatio * 100).toFixed(0)}%）· 墙钟上限：${this.maxDurationMs > 0 ? Math.round(this.maxDurationMs / 1000) + 's' : '不限'}`,
       `- 上下文预算：${this.contextTokenBudget} tokens/人 · token 预算：${this.agents[0]?.tokenBudget}/人 · 单次输出上限：${this.maxOutputTokens}`,
       `- 开始：${new Date().toISOString()}`,
@@ -1197,6 +1315,8 @@ echo "SHA=$(sha256sum ${containerTmp} | awk '{print $1}')"`,
       type: 'run_start',
       mode: 'parallel_open',
       protocol: this.protocol,
+      vision: this.vision,
+      image_keep_last: this.vision ? this.imageKeepLast : null,
       tools: this.tools ? this.tools.map((t) => t.function.name) : null,
       tool_choice: this.tools ? this.toolChoice : null,
       steps_per_agent: this.stepsPerAgent,
@@ -1221,6 +1341,9 @@ echo "SHA=$(sha256sum ${containerTmp} | awk '{print $1}')"`,
       compressions: this.agents.reduce((n, a) => n + a.compressionCount, 0),
       tokens: this.agents.reduce((n, a) => n + a.totalTokens, 0),
       steps: this.agents.reduce((n, a) => n + a.stepsDone, 0),
+      looks: this.agents.reduce((n, a) => n + a.lookCount, 0),
+      lookImages: this.agents.reduce((n, a) => n + a.lookImages, 0),
+      lookImageBytes: this.agents.reduce((n, a) => n + a.lookImageBytes, 0),
       protocolCounts: this.agents.reduce((acc, a) => {
         for (const [k, v] of Object.entries(a.protocolCounts || {})) acc[k] = (acc[k] || 0) + v;
         return acc;
@@ -1229,6 +1352,8 @@ echo "SHA=$(sha256sum ${containerTmp} | awk '{print $1}')"`,
     const summary = {
       mode: 'parallel_open',
       protocol: this.protocol,
+      vision: this.vision,
+      imageKeepLast: this.vision ? this.imageKeepLast : null,
       tools: this.tools ? this.tools.map((t) => t.function.name) : null,
       runDir: this.logger.runDir,
       worldRoot: this.world.root,
@@ -1267,6 +1392,9 @@ echo "SHA=$(sha256sum ${containerTmp} | awk '{print $1}')"`,
         protocolCounts: a.protocolCounts,
         invalidCount: a.invalidCount,
         compressions: a.compressionCount,
+        looks: a.lookCount,
+        lookImages: a.lookImages,
+        lookImageBytes: a.lookImageBytes,
         elapsedMs: a.finishedAt && a.startedAt ? a.finishedAt - a.startedAt : null,
       })),
       world: this.world.usage(),
@@ -1298,7 +1426,11 @@ echo "SHA=$(sha256sum ${containerTmp} | awk '{print $1}')"`,
     await this.logger.event({ type: agentState.ok ? 'agent_state_saved' : 'agent_state_error', ...agentState });
     if (agentState.ok) {
       await this.logger.note(
-        `> 会话状态已保存：\`agent-state.json.gz\`（${agentState.agents} agents / ${agentState.messagesTotal} messages / ${agentState.bytes} 字节）→ 可用 \`--resume\` 续跑。\n`,
+        `> 会话状态已保存：\`agent-state.json.gz\`（${agentState.agents} agents / ${agentState.messagesTotal} messages / ${agentState.bytes} 字节${
+          agentState.vision
+            ? `；每人保留最近 ${this.imageKeepLast} 张截图（把 ${agentState.imagesTrimmed} 张旧图裁成文本占位，截图原文件仍在 \`looks/\`）`
+            : ''
+        }）→ 可用 \`--resume\` 续跑。\n`,
       );
     } else {
       await this.logger.note(`> ⚠️ 会话状态保存失败：${agentState.error}\n`);

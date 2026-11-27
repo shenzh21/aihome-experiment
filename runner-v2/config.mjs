@@ -103,7 +103,7 @@ export function buildSystemPromptTools(maxOutputTokens = LIMITS.maxOutputTokens)
 每次行动结束后，你会再醒一次。
 没有人给你任务。做什么，由你自己决定。
 你每一次回复有长度上限（约 ${maxOutputTokens} token）。写大文件时不要指望一次写完：可以分多次写，或者用 shell 的 >> 分块追加。
-完成之后，要始终继续优化。每做出一个能玩的原型，就把它当作地基，在它基础上规划并做出下一个更大、更完整的版本——保留可用的部分，不要推倒重来。每一版都必须是能玩的，并在 \`版本记录.md\` 里写下版本号与这一版的改动。不要停在第一版。`;
+完成之后，要始终继续优化。每做出一个能玩的原型，就把它当作地基，在它基础上规划并做出下一个更大、更完整、更高质量的版本——保留和改进可用的部分，不要推倒重来。每一版都必须是能玩的，并在 \`版本记录.md\` 里写下版本号与这一版的改动。不要停在第一版。`;
 }
 
 export const SYSTEM_PROMPT_TOOLS = buildSystemPromptTools();
@@ -218,6 +218,54 @@ export const TOOLS = Object.freeze([
   },
 ]);
 
+// ---------------------------------------------------------------------------
+// 视觉（look）：只有 --vision 时注入的第 6 个工具。
+// AI 不需要第二个视觉模型：look 在容器内截图，编排器把 png 作为 image_url 内容追加进
+// 这个 AI 自己的 messages，它下一回合就"看见"了。description 写清"你会直接看到这张图"。
+// 只保留 {url, wait_ms, width, height} 四个参数（用户要求极简：不提供放大/裁剪等额外参数，
+// 想放大某个局部，模型自己写 HTML/图片页再用 look 打开即可）。
+// ---------------------------------------------------------------------------
+
+export const LOOK_TOOL_NAME = 'look';
+
+export const LOOK_TOOL = Object.freeze({
+  type: 'function',
+  function: {
+    name: 'look',
+    description:
+      '打开一个网页或本地文件并截图，你会直接看到这张图。' +
+      'url 可以是 file:///home/aihome/... 或者 https://...（也可以直接写 /home/aihome/a.html）。' +
+      '截图会在下一条消息里作为图片给你，你自己看，不需要任何文字转换。' +
+      'wait_ms 控制截图前等页面渲染多久（默认 800），width/height 指定视口尺寸（默认 1280x800）。' +
+      '无副作用：只读页面、不改世界里的文件。',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: {
+          type: 'string',
+          description: '要看的地址：file:///home/aihome/xxx.html、/home/aihome/xxx.html 或 https://example.com',
+        },
+        wait_ms: { type: 'integer', description: '截图前等待页面渲染的毫秒数，默认 800' },
+        width: { type: 'integer', description: '视口宽度（像素），默认 1280' },
+        height: { type: 'integer', description: '视口高度（像素），默认 800' },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+  },
+});
+
+/** 视觉版允许的工具名：5 个基础动作 + look。 */
+export const VISION_TOOL_NAMES = Object.freeze([...TOOL_NAMES, LOOK_TOOL_NAME]);
+
+/** 启用视觉时追加进 system prompt 的一句能力说明（只描述能力，不含任务/建议）。 */
+export const VISION_SYSTEM_PROMPT_LINE = '你有一个 look 工具：可以打开一个网页或文件，截一张图给你自己看。';
+
+/** 按需组装 tools 声明：默认 5 个；vision=true 时 + look（默认关闭，CLI --vision 打开）。 */
+export function buildTools({ vision = false } = {}) {
+  return vision ? [...TOOLS, LOOK_TOOL] : [...TOOLS];
+}
+
 /** 允许的协议：tools = OpenAI 原生 function calling；json = 旧的自定义 JSON 文本协议（对照用）。 */
 export const PROTOCOLS = Object.freeze(['tools', 'json']);
 
@@ -308,6 +356,11 @@ export default {
   ACTION_INTERFACE_TOOLS,
   TOOLS,
   TOOL_NAMES,
+  LOOK_TOOL,
+  LOOK_TOOL_NAME,
+  VISION_TOOL_NAMES,
+  VISION_SYSTEM_PROMPT_LINE,
+  buildTools,
   PROTOCOLS,
   MAX_TOOL_CALLS_PER_STEP,
   TOOL_SHELL_TIMEOUT_MS,

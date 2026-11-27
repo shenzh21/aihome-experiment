@@ -173,7 +173,7 @@ function oneLine(text, maxChars = 220) {
   return s.length <= maxChars ? s : s.slice(0, maxChars) + '…';
 }
 
-const ACTION_NAMES = new Set(['shell', 'write', 'read', 'say', 'think', 'wait']);
+const ACTION_NAMES = new Set(['shell', 'write', 'read', 'say', 'think', 'wait', 'look']);
 
 /**
  * 动作分发器：把模型给的 JSON 动作翻译成 world / shell 操作。
@@ -181,9 +181,10 @@ const ACTION_NAMES = new Set(['shell', 'write', 'read', 'say', 'think', 'wait'])
  * @param {import('./world.mjs').World} opts.world
  * @param {{runShell:(cmd:string)=>Promise<object>}} opts.shellExecutor
  * @param {Array<{name:string,notesFile?:string}>} opts.agents
+ * @param {import('./look.mjs').LookRunner|null} opts.lookRunner 启用视觉时传入；null 表示本 run 没有 look
  */
 export class ActionExecutor {
-  constructor({ world, shellExecutor, agents = [], limits = LIMITS, modelFacingResultChars = LIMITS.modelFacingResultChars, shellBlacklistEnabled = true, hideWorldSize = false }) {
+  constructor({ world, shellExecutor, agents = [], limits = LIMITS, modelFacingResultChars = LIMITS.modelFacingResultChars, shellBlacklistEnabled = true, hideWorldSize = false, lookRunner = null }) {
     this.world = world;
     this.shellExecutor = shellExecutor;
     this.agents = agents;
@@ -191,6 +192,7 @@ export class ActionExecutor {
     this.modelFacingResultChars = modelFacingResultChars;
     this.shellBlacklistEnabled = shellBlacklistEnabled !== false;
     this.hideWorldSize = !!hideWorldSize;
+    this.lookRunner = lookRunner;
     this.agentNames = agents.map((a) => (typeof a === 'string' ? a : a.name));
   }
 
@@ -233,6 +235,8 @@ export class ActionExecutor {
           return this._think(agent, action, tick);
         case 'wait':
           return this._wait(agent, action, tick);
+        case 'look':
+          return await this._look(agent, action, tick);
         default:
           return this._fail(type, '未实现的动作');
       }
@@ -375,6 +379,26 @@ export class ActionExecutor {
       modelText: `已经写进你的私有笔记 ${notesRel}。`,
       world: res.world,
     };
+  }
+
+  /**
+   * look：让编排器在容器里用 chromium 截一张图。
+   * 返回值里的 imagePart 不入 action 结果文本，由并行引擎作为下一条 user 多模态消息追加
+   * （截图直接进这个 AI 自己的 messages，它下一回合就"看见"了；不经过第二个视觉模型）。
+   */
+  async _look(agent, action, tick) {
+    if (!this.lookRunner) {
+      return this._fail('look', '当前 run 没有启用视觉：look 工具不可用。');
+    }
+    try {
+      const res = await this.lookRunner.look({ agent, action, step: tick });
+      return { ...res, world: this._worldSnapshot() };
+    } catch (err) {
+      // 失败也带回 url，便于 events.jsonl 里的 look 事件照样有据可查
+      return this._fail('look', err?.message || String(err), {
+        look: { url: typeof action.url === 'string' ? action.url : null, error: String(err?.message || err) },
+      });
+    }
   }
 
   _wait(agent, action) {

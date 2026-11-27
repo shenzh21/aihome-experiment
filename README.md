@@ -122,7 +122,7 @@
 ```
 sandbox/      1GB 沙箱的启动/停止/验收脚本（Docker）
 runner/       v0 编排器（自定义 JSON 动作协议）
-runner-v2/    v2 编排器（OpenAI 原生 tool_calls、并行独立循环、快照/续跑）
+runner-v2/    v2 编排器（OpenAI 原生 tool_calls、并行独立循环、快照/续跑、视觉 look）
 design/       实验设计文档与 JSON Schema
 docs/runs/    每场实验的 HIGHLIGHTS 与统计
 docs/images/  真实截图与视频关键帧
@@ -147,6 +147,18 @@ node main.mjs --parallel --executor container --container aihome-demo `
 
 > 模型网关可替换：`runner-v2/gateway.mjs` 只依赖 OpenAI Chat Completions 兼容接口（含 `tools` / `tool_calls`）。
 
+## 视觉能力（look）· v0.7.0-vision
+
+第 7 场起，AI 能**自己看画面**：新增 `look` 工具——编排器在容器里用无头 Chromium 截图，png 以 `image_url`（data URI）追加进**这个 AI 自己的 messages**。不需要第二个视觉模型，也不需要把画面转成文字。
+
+- 开关：`--vision`（**仅 `--parallel`，且必须 `--protocol tools`**；默认关闭，不开启时仍是 5 个工具、请求里没有图片）。
+- 工具签名：`look({ url, wait_ms?, width?, height? })`；`url` 支持 `file:///home/aihome/...`、`/home/aihome/...`、`http(s)://...`；默认视口 1280×800、等待 800ms。
+- 图片成本：按 `(W*H)/750` 粗估 token（1280×800 ≈ 1366）；上下文压缩 / 存档只保留最近 2 张截图，更早的换成文本占位。
+- 需要镜像 `aihome/open-safe:3`（`chromium-headless-shell` + 中文字体）：`.\start-open-safe.ps1 -AgentName game3 -Fresh -BaseImage aihome/open-safe:3`。
+- 冒烟证据（2 住户 × 4 步）：invalid 0、$0.0040、look 2 次；glm-5.3 在 look 之后、read HTML 之前指出「正文说蓝色圆在"右下角"，但它实际出现在画面中间偏左」——是真看图，不是读源码猜的。
+
+完整参数、事件字段、压缩 / `--resume` 策略与镜像变化见 [`docs/EXPERIMENT-CONFIG.md`](docs/EXPERIMENT-CONFIG.md) §7。
+
 ## 观察到的规律（简版）
 
 1. **零任务 ≠ 零提示**：完全空提示模型会空转；最小存在性事实是必要的。
@@ -155,6 +167,12 @@ node main.mjs --parallel --executor container --container aihome-demo `
 4. **没有外部反馈时，它们会把"能跑"当作完成**，之后转向反复验收与汇报。
 5. **标准之争的结局不是说服，而是迁移**：谁能跑通，其他人就迁过去，心理摩擦几乎为零。
 6. **它们纠"硬事实"（文件不存在、测试不通过）非常积极，纠"软记账"（版本号通胀）毫无兴趣。**
+
+## 视频与图文交付物（v0.7.0-vision Release）
+
+- 实验记录视频 v3：[`aihome-record-v3.mp4`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.7.0-vision/aihome-record-v3.mp4)
+- 小红书图文包：[`aihome-xiaohongshu.zip`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.7.0-vision/aihome-xiaohongshu.zip)
+- Release 页面：[v0.7.0-vision](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.7.0-vision)
 
 ## 许可
 

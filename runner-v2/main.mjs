@@ -38,6 +38,9 @@ import {
   TOOLS,
   TOOL_NAMES,
   TOOL_SHELL_TIMEOUT_MS,
+  LOOK_TOOL,
+  VISION_SYSTEM_PROMPT_LINE,
+  buildTools,
   PROTOCOLS,
   getActionInterface,
   estimateCost,
@@ -50,6 +53,8 @@ import { Scheduler } from './scheduler.mjs';
 import { RunLogger } from './logger.mjs';
 import { ParallelRunner, ParallelLogger } from './parallel.mjs';
 import { ContainerMonitor } from './monitor.mjs';
+import { LookRunner, LOOK_DEFAULTS } from './look.mjs';
+import { countImageParts } from './vision.mjs';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, '..');
@@ -83,6 +88,8 @@ const VALUE_OPTIONS = new Set([
   'protocol',
   'exec-style',
   'exec-uid',
+  'look-max-bytes',
+  'look-timeout',
 ]);
 
 const HELP = `AI 之家 v0 —— 把几个 AI 放进一个 1GB 的封闭房间，不给任务，按回合自由行动。
@@ -114,10 +121,15 @@ const HELP = `AI 之家 v0 —— 把几个 AI 放进一个 1GB 的封闭房间�
   --max-output-tokens <n> 单次模型输出上限（默认 ${LIMITS.maxOutputTokens}）
   --temperature <x>       采样温度（默认 ${DEFAULT_OPTIONS.temperature}）
   --shell-timeout <ms>    shell 超时（默认 ${LIMITS.shellTimeoutMs}）
-  --credentials <file>    凭据 yaml（默认 ~/.aihome/credentials.yaml）
+  --credentials <file>    凭据 yaml（默认 ~/.aihome/.credentials.yaml）
   --endpoint <url>        网关地址（默认 ${DEFAULT_ENDPOINT}）
   --out <dir>             日志根目录（默认 runner/out）
   --protocol <tools|json> 动作协议：tools=OpenAI 原生 function calling（默认）；json=旧的自定义 JSON 文本协议（对照用）
+  --vision                启用视觉（仅 --parallel）：tools 里多一个 look 工具，AI 可以打开网页/文件截图，
+                          截图作为 image_url 追加进它自己的 messages（它下一回合直接看到图）。
+                          默认关闭；未开启时 tools 仍是 5 个、请求里没有图片。
+  --look-max-bytes <n>    look 截图体积上限（base64 字符数，默认 ${LOOK_DEFAULTS.maxBytes}）；超了先重截 1024x640，仍超则只存档不塞图
+  --look-timeout <ms>     look 单次截图超时（默认 ${LOOK_DEFAULTS.timeoutMs}）
   --exec-style <s>        container 执行器的命令入口：direct=docker exec sh -lc（默认，旧 open 容器）；
                           wrapped=docker exec -e AIHOME_CMD=<cmd> <container> /usr/local/bin/run（安全版 tmpfs 容器）
   --exec-uid <uid>        container 里执行命令的 uid（默认 0=root）
@@ -168,6 +180,9 @@ function parseArgs(argv) {
     protocol: 'tools',
     execStyle: 'direct',
     execUid: '0',
+    vision: false,
+    lookMaxBytes: LOOK_DEFAULTS.maxBytes,
+    lookTimeout: LOOK_DEFAULTS.timeoutMs,
     _shellTimeoutGiven: false,
     executor: 'local',
     container: 'aihome-ai',
@@ -247,6 +262,15 @@ function parseArgs(argv) {
       case 'exec-uid':
         opts.execUid = String(value).trim();
         break;
+      case 'vision':
+        opts.vision = true;
+        break;
+      case 'look-max-bytes':
+        opts.lookMaxBytes = Number.parseInt(value, 10);
+        break;
+      case 'look-timeout':
+        opts.lookTimeout = Number.parseInt(value, 10);
+        break;
       case 'parallel':
         opts.parallel = true;
         break;
@@ -317,6 +341,10 @@ function parseArgs(argv) {
   if (!/^[a-zA-Z0-9_.-]+$/.test(String(opts.execUid))) fail('--exec-uid 只能是一个用户名或数字 uid');
   if (opts.parallel && opts.executor !== 'container') fail('--parallel 只支持 --executor container（共享容器/共享世界）');
   if (opts.resume && !opts.parallel) fail('--resume 只支持 --parallel 模式');
+  if (opts.vision && !opts.parallel) fail('--vision 只支持 --parallel 模式（look 工具依赖并行引擎的多模态消息链路）');
+  if (opts.vision && opts.protocol !== 'tools') fail('--vision 需要 --protocol tools（look 是原生工具；旧 JSON 文本协议没有多模态工具链路）');
+  if (!Number.isInteger(opts.lookMaxBytes) || opts.lookMaxBytes < 10_000) fail('--look-max-bytes 必须是 >=10000 的整数（base64 字符数）');
+  if (!Number.isInteger(opts.lookTimeout) || opts.lookTimeout < 5000) fail('--look-timeout 必须是 >=5000 的整数（毫秒）');
   if (opts.executor === 'container' && opts.resetWorld) {
     fail('容器模式不支持 --reset-world；请先运行 sandbox/start.ps1 -Fresh 重置世界镜像');
   }
@@ -455,16 +483,25 @@ async function runParallel(opts) {
 
   const protocol = resumeState ? resumeState.protocol || opts.protocol : opts.protocol;
   const useTools = protocol === 'tools';
+  // 视觉（look）：续跑时沿用存档里的 vision；CLI 显式 --vision 也可以把旧 run 打开视觉。
+  const vision = useTools && (!!opts.vision || (resumeState ? !!resumeState.vision : false));
+  const lookLimits = { maxBytes: opts.lookMaxBytes, timeoutMs: opts.lookTimeout };
   const taskText = resumeState ? resumeState.task || null : opts.task || null;
-  const baseSystemPrompt = useTools ? buildSystemPromptTools(opts.maxOutputTokens) : SYSTEM_PROMPT_PARALLEL;
+  const baseSystemPrompt =
+    (useTools ? buildSystemPromptTools(opts.maxOutputTokens) : SYSTEM_PROMPT_PARALLEL) +
+    (vision ? `\n${VISION_SYSTEM_PROMPT_LINE}` : '');
   // --task：把任务原话追加进 system prompt（存在性事实保持不变）。续跑时不重新注入（messages 已在 agent-state 里）。
-  const systemPrompt = resumeState
+  let systemPrompt = resumeState
     ? resumeState.systemPrompt || baseSystemPrompt
     : taskText
       ? `${baseSystemPrompt}\n\n${taskText}`
       : baseSystemPrompt;
+  // 续跑旧 run 时补上视觉能力说明（老存档里没有这一句）
+  if (vision && !String(systemPrompt).includes(VISION_SYSTEM_PROMPT_LINE)) {
+    systemPrompt = `${systemPrompt}\n\n${VISION_SYSTEM_PROMPT_LINE}`;
+  }
   const interfacePrompt = useTools ? ACTION_INTERFACE_TOOLS : ACTION_INTERFACE_PARALLEL;
-  const tools = useTools ? TOOLS : null;
+  const tools = useTools ? buildTools({ vision }) : null;
   const shellTimeout = opts._shellTimeoutGiven ? opts.shellTimeout : useTools ? TOOL_SHELL_TIMEOUT_MS : opts.shellTimeout;
 
   const world = ContainerWorld.init({
@@ -483,6 +520,11 @@ async function runParallel(opts) {
   await logger.header([
     `- 模式：并行独立循环（${agents.length} 条循环 × 每人 ${opts.steps} 步；无全局 tick、无 wait、无截止提示）`,
     `- 协议：${protocol === 'tools' ? 'OpenAI 原生 function calling（tools / tool_calls）' : '旧文本 JSON 协议（对照）'}`,
+    ...(vision
+      ? [
+          `- 视觉：**look 已启用**（第 ${tools.length} 个工具；容器内 chromium-headless-shell 截图 → image_url data URI 追加进该住户自己的 messages；压缩/存档只保留最近 2 张）`,
+        ]
+      : []),
     `- 容器：\`${opts.container}\`（root / 可写根文件系统 / network=bridge / world=${opts.worldDir}）`,
     `- 住户：${agents.map((a) => `${a.name}（${a.model}）`).join('、')}`,
     ...(resumeInfo
@@ -503,8 +545,10 @@ async function runParallel(opts) {
       restored_world_files: resumeInfo.restoredFiles,
       expected_world_files: resumeInfo.expectedFiles,
       restored_messages: resumeInfo.state.agents.reduce((n, a) => n + (a.messages || []).length, 0),
+      restored_image_parts: resumeInfo.state.agents.reduce((n, a) => n + countImageParts(a.messages || []), 0),
       previous_cost_usd: resumeInfo.state.costUsd,
       protocol,
+      vision,
       exec_style: resumeInfo.state.execStyle || opts.execStyle,
     });
   }
@@ -537,6 +581,19 @@ async function runParallel(opts) {
     execStyle: opts.execStyle,
     execUid: opts.execUid,
     protocol: protocol,
+    vision: vision,
+    look: vision
+      ? {
+          tool: LOOK_TOOL.function.name,
+          maxBytes: opts.lookMaxBytes,
+          timeoutMs: opts.lookTimeout,
+          keepImages: 2,
+          hostSubdir: 'looks',
+          chromium: LOOK_DEFAULTS.chromium,
+          defaults: { width: LOOK_DEFAULTS.width, height: LOOK_DEFAULTS.height, waitMs: LOOK_DEFAULTS.waitMs },
+          note: 'look 在容器内用 chromium-headless-shell 截图，png 以 image_url data URI 追加进该住户自己的 messages；压缩/存档只保留最近 2 张。',
+        }
+      : null,
     tools: tools ? tools.map((t) => t.function.name) : null,
     toolDefs: tools || null,
     systemPrompt,
@@ -559,7 +616,8 @@ async function runParallel(opts) {
   console.log('');
   console.log('┌─ AI 之家 · 并行独立循环（放出去）────────────────────');
   console.log(`│ 容器：${opts.container}（root / 可写根 / bridge 网络 / world=${opts.worldDir}）`);
-  console.log(`│ 协议：${opts.protocol === 'tools' ? 'OpenAI 原生 function calling（5 个工具）' : '旧文本 JSON 协议（对照）'}`);
+  console.log(`│ 协议：${opts.protocol === 'tools' ? `OpenAI 原生 function calling（${tools ? tools.length : 5} 个工具${vision ? '，含 look' : ''}）` : '旧文本 JSON 协议（对照）'}`);
+  console.log(`│ 视觉：${vision ? 'look 已启用（容器内 chromium 截图 → image_url 追加进该住户自己的 messages）' : '关闭'}`);
   console.log(`│ 住户：${agents.map((a) => `${a.name}(${a.model})`).join('、')}`);
   console.log(`│ 规模：${agents.length} 条循环 × ${opts.steps} 步 · 启动错峰 0~${opts.startJitterMs}ms · 预算 $${opts.budget}`);
   console.log(`│ 产物：${logger.runDir}`);
@@ -580,6 +638,18 @@ async function runParallel(opts) {
     uid: opts.execUid, // 完整权限：默认 root
     execStyle: opts.execStyle,
   });
+  // 视觉：look 的截图执行器（docker exec 进容器跑 chromium-headless-shell；png 落 runDir/looks/）
+  const lookRunner = vision
+    ? new LookRunner({
+        container: opts.container,
+        runDir: logger.runDir,
+        uid: opts.execUid,
+        worldRoot: opts.worldDir,
+        limits: lookLimits,
+        logger: { notice: (msg) => console.log(msg) },
+      })
+    : null;
+  if (lookRunner) console.log(`[vision] look 已启用：chromium=${LOOK_DEFAULTS.chromium} · maxBytes=${opts.lookMaxBytes} · timeout=${opts.lookTimeout}ms · 截图目录=\`looks/\``);
   const executor = new ActionExecutor({
     world,
     shellExecutor,
@@ -587,6 +657,7 @@ async function runParallel(opts) {
     limits: LIMITS,
     shellBlacklistEnabled: false, // 黑名单全关
     hideWorldSize: true, // 不向模型泄露 1GB / 剩余字节
+    lookRunner,
   });
 
   let monitor = null;
@@ -618,6 +689,8 @@ async function runParallel(opts) {
     protocol: protocol,
     tools,
     toolChoice: 'auto',
+    vision,
+    imageKeepLast: 2,
     systemPrompt,
     interfacePrompt,
     runMeta: {

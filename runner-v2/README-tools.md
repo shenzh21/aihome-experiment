@@ -245,3 +245,135 @@ node main.mjs --parallel --executor container --container aihome-game2-r1 --worl
 - 证据：`out-resume/run-20261127-171650/`（旧）与 `out-resume/run-20261127-171755/`（续跑）+ `out-resume/verification.json`。
 
 **注意**：`agent-state.json.gz` 大小随 messages 增长（2 住户 2 步 ≈ 2.4KB gz；6 住户 1 小时估计几 MB，可接受）。若旧 run 是 `--resume` 来的，会继续串链（`resumedFrom` 指向上一个 run）。
+
+---
+
+## 16. 视觉（look）与多模态（2026-11-27 新增，已真跑验证）
+
+**一句话**：AI 不需要第二个视觉模型，也不需要把画面转成文字。`look` 在容器里用 `chromium-headless-shell` 截图，png 读回宿主后作为 `image_url` data URI 追加进**这个 AI 自己的 messages**，它下一回合就"看见"了。
+
+### 16.1 开关与参数（默认关闭）
+
+| CLI | 默认 | 说明 |
+|---|---|---|
+| `--vision` | 关 | 启用 look：tools 从 5 个变 6 个，system prompt 末尾追加一句「你有一个 look 工具：可以打开一个网页或文件，截一张图给你自己看。」目前**只支持 `--parallel`**（非并行会直接报错，不静默忽略） |
+| `--look-max-bytes <n>` | `300000` | 截图体积上限（**base64 字符数**，即真正塞进消息的体积）；超了先用 1024×640 重截一次，仍超则只把 png 留在 `looks/`、不塞进上下文 |
+| `--look-timeout <ms>` | `60000` | 单次截图超时（容器内 `timeout -s KILL` + Node 侧 spawnSync 双保险） |
+
+工具 schema 保持极简（用户要求，只有四个参数，没有 scale/放大/裁剪）：
+
+```
+look({ url, wait_ms?, width?, height? })
+```
+
+`url` 支持 `file:///home/aihome/...`、`https://...`，也直接接受 `/home/aihome/a.html`（自动转 file://）或相对 `/home/aihome` 的路径；默认视口 1280×800、`wait_ms` 800。
+
+### 16.2 执行链路
+
+1. `docker exec <c> sh -lc 'mkdir -p /tmp/aihome-look; chromium-headless-shell --headless=new --no-sandbox --disable-gpu --hide-scrollbars --disable-dev-shm-usage --window-size=W,H --virtual-time-budget=WAIT --screenshot=/tmp/aihome-look/<id>.png "$LOOK_URL"'`（URL/宽高/等待时间经 `-e` 环境变量传入，不拼进 shell 命令，避免注入）。
+2. `docker exec <c> sh -lc 'base64 <png>; rm -f <png>'` 读回并顺手删容器内文件；Node 解码 → 落盘 `run-<ts>/looks/0001.png`（即使过大也保留文件，便于事后核查）。
+3. base64 超过 `--look-max-bytes`：用 1024×640 重截一次；仍超 → 结果里 `imagePart=null`，文本告知"截图过大，可以调小 width/height 再 look 一次"。
+4. 成功时给该 agent 追加一条 **user 多模态消息**（不是 tool message，简化）：
+
+```js
+{ role: 'user', content: [
+    { type: 'text', text: '（你通过 look 看到的画面，截图已保存在 looks/0001.png）' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,...' } },
+]}
+```
+
+`gateway.chat` 的 `messages` 原样透传（content 字符串或 part 数组都行），不需要改请求协议。实测 5 个模型都能直接读这种 data URI。
+
+### 16.3 上下文压缩 / token 估算 / resume
+
+- `estimateMessagesTokens` 支持 content 数组：图片按 **(W*H)/750** 粗估（`vision.mjs` 从 PNG 头读真实宽高；1280×800 ≈ 1366 tokens），未知尺寸给保守默认。
+- 压缩时把历史 image part 换成文本占位 `（此处原有一张截图，已省略）`，**只保留最近 2 张图**（`imageKeepLast=2`）；`context_compressed` 事件带 `images_replaced` / `images_kept`。vision run 每步另记一条 `context_state` 事件（messages / image_parts / estimated_tokens / compressions）。
+- `--resume`：`agent-state.json.gz` 里 messages 原样带图片（可 JSON 序列化，实测 2 图 gz 约 108KB）；**存档时**每人只保留最近 2 张、其余换文本占位，数量记在 `agent_state_saved.images_trimmed` / `agent-state.meta.json`。续跑恢复后 `resume_start.restored_image_parts` 给出恢复的图片数；旧图片作为 context 继续发给模型（实测无 400、无崩溃）。
+
+### 16.4 事件 / 日志字段
+
+- `events.jsonl` 新增 `look` 事件：`url / png / image_bytes / base64_bytes / width / height / wait_ms / look_ms / screenshot_ms / retried / oversize / estimated_tokens / image_attached`。
+- `context_state`（vision run 每步）：`messages / image_parts / estimated_tokens / compressions`。
+- `summary.json`：`vision: true`、`totals.looks / lookImages / lookImageBytes`，每个 agent 也有 `looks / lookImages / lookImageBytes`。
+- `config.json`：`vision: true`、`look`（maxBytes / timeoutMs / keepImages / chromium / defaults）、`tools` 含 `look`、`toolDefs` 是 6 个完整 schema。
+
+### 16.5 镜像 `aihome/open-safe:3`
+
+`sandbox/image/open-safe3.Dockerfile`：`FROM alpine:latest`（不锁版本）→ `sed` 把 `dl-cdn.alpinelinux.org` 换成 `mirrors.aliyun.com`（`apk update` 失败自动回退官方源）→ `apk add ... chromium-headless-shell font-noto-cjk font-dejavu` → COPY `run-wrapper.sh`。
+
+```powershell
+cd <repo>\sandbox\image
+docker build -t aihome/open-safe:3 -f open-safe3.Dockerfile .
+```
+
+实测：**352s 构建 / 1.48GB**；`chromium-headless-shell 158.0.8127.36`；CJK 字体在 `/usr/share/fonts/noto/NotoSansCJK-*.ttc`，截图里红色「视觉测试」正常渲染、无豆腐块（证据 `sandbox/evidence/cjk-test.png`）。
+
+启动：`powershell -File sandbox\start-open-safe.ps1 -AgentName <name> -Fresh -BaseImage aihome/open-safe:3` → 自检 **24 PASS / 0 FAIL**（v3 新增：无头 Chromium 可用、中文字体存在、无头截图可产出 PNG）。
+
+> 注意：`sandbox/start-open-safe.ps1` 是 **UTF-8 with BOM**。用会去掉 BOM 的编辑器/工具改它，PowerShell 5.1 会按 GBK 解析中文注释导致语法报错——改完确认前 3 字节是 `EF BB BF`。
+
+### 16.6 真跑冒烟（2026-11-27 19:00，一次性容器 `aihome-vision-proto`，2 住户 × 4 步）
+
+```powershell
+node main.mjs --parallel --executor container --container aihome-vision-proto --world-dir /home/aihome `
+  --exec-style wrapped --exec-uid 0 --vision `
+  --agents deepseek-v4.1-flash,glm-5.3-flash --steps 4 --budget 0.5 `
+  --out out-vision --start-jitter-ms 0 --max-output-tokens 2048 `
+  --task "先 look 看看 /home/aihome/test.html，再告诉我画面里有什么"
+```
+
+容器内预置 `/home/aihome/test.html`：红色 72px 标题「视觉测试」、页面编号 7-3-9、canvas 画的蓝圆 + 绿方块。
+
+结果：8/8 步、9 次模型调用、**invalid 0**、$0.004004、26985 tokens；look 2 次（截图各 53104 字节 / base64 70808 / 678–722ms），`looks/0001.png`、`looks/0002.png` 与容器内页面一致。
+
+**模型回复原文**（glm 先 look、后 read HTML，且指出了文案与画面位置不一致——证明是真看图而不是读源码猜的）：
+
+- glm-5.3（step 2，look 之后、read HTML 之前）：「我看到了截图，画面内容如下：标题：红色的大字「视觉测试」…… 一个灰边框的小方框：里面写着「页面编号：7-3-9」…… 画面中下方有一个蓝色的圆（位于中间偏左），左下角有一个绿色的方块…… 正文说蓝色圆在"右下角"，但它实际出现在画面中间偏左的位置…… 我能看到真实画面，所以按实际所见描述。」
+- deepseek-v4.1（step 3）：「画面里是这样的：白底页面，左上角是很大的红色粗体标题「视觉测试」…… 蓝色实心圆（#1e88e5，半径 55）…… 绿色实心方块（#43a047，120×55）…… 页面编号：7-3-9…… 所以我确实看到了。」
+
+用量：step1（无图）prompt 1247/1371；step2（带 1 张图）2121；step3 2608–3165；resume 后 step5 prompt 3432 —— 图片估算 1366 tokens 与实际计费量级一致；单次 look 0.7–1.8s（file:// 与 https:// 都验证过；https://example.com 74812 字节 / 1.8s）。
+
+### 16.7 `--resume` + 图片历史（同一次冒烟）
+
+```powershell
+node main.mjs --parallel --executor container --container aihome-vision-proto --world-dir /home/aihome `
+  --exec-style wrapped --exec-uid 0 --vision --resume out-vision/run-20261127-190048 `
+  --steps 1 --budget 0.5 --out out-vision --start-jitter-ms 0
+```
+
+结果：世界恢复 4/4 文件；`resume_start` → `restored_messages: 32`、`restored_image_parts: 2`、`previous_cost_usd: 0.00400404`；每 agent `context_state.image_parts: 1`；step5 正常调用（0 gateway_error），累计成本接续到 $0.00501658；新存档 `imagesTrimmed: 0`（≤2 张不用裁）、`resumedFrom` 串链正确。证据目录 `out-vision/run-20261127-190048/`（原始）与 `out-vision/run-20261127-190215/`（续跑）。
+
+### 16.8 下一场 1 小时实验的启动命令（6 模型 / $20 / 1h，兼容 `--resume`）
+
+```powershell
+cd <repo>
+powershell -NoProfile -ExecutionPolicy Bypass -File .\sandbox\start-open-safe.ps1 -AgentName game3 -Fresh -BaseImage aihome/open-safe:3
+
+cd runner-v2
+node main.mjs --parallel --executor container --container aihome-game3 --world-dir /home/aihome `
+  --exec-style wrapped --exec-uid 0 --vision `
+  --agents mimo-v2.6-flash,deepseek-v4.1-flash,glm-5.3-flash,qwen3.8-flash,minimax-m3.1-flash,longcat-2.5 `
+  --steps 0 --max-duration-ms 3600000 --budget 20 `
+  --context-budget 16000 --token-budget 20000000 --max-output-tokens 6000 `
+  --temperature 0.9 --start-jitter-ms 3000 --out out `
+  --task "<本场任务原话>"
+```
+
+到点/中断会自动存 `world-snapshot.tgz` + `agent-state.json.gz`；续跑（若容器已被 stop，先起新容器再 `--resume`）：
+
+```powershell
+powershell -File ..\sandbox\start-open-safe.ps1 -AgentName game3-r1 -Fresh -BaseImage aihome/open-safe:3
+node main.mjs --parallel --executor container --container aihome-game3-r1 --world-dir /home/aihome `
+  --exec-style wrapped --exec-uid 0 --vision --resume out\run-<时间戳> `
+  --steps 0 --max-duration-ms 3600000 --budget 20 `
+  --context-budget 16000 --token-budget 20000000 --max-output-tokens 6000 `
+  --temperature 0.9 --start-jitter-ms 3000 --out out --task "<同一任务原话>"
+```
+
+### 16.9 已知边界
+
+1. `--vision` 只支持 `--parallel`（look + 多模态链在并行引擎里）；非并行模式带 `--vision` 会直接报错。
+2. look 在单个 run 进程内**串行**（一个 LookRunner 一条 Promise 链）：多个住户同时 look 会排队，单次 0.7–2s；这是为了 3g 容器内存里不并发多个 chromium。
+3. 请求体会随图片变大：1280×800 截图 base64 一般 30–100KB；压缩只保留最近 2 张，所以单次请求最多多出约 2 张图的体积。
+4. 截图只进**该住户自己的** messages，不会互传；要让别人看到，就自己把 HTML/png 写进世界里，让对方也 look。
+5. `estimateImageTokens` 只是上下文预算估算（读 PNG 头宽高），真实计费以网关 `usage` 为准。

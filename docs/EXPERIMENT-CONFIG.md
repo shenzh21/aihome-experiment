@@ -15,7 +15,7 @@
 | 4 | 第一版开放沙箱 `start-open.ps1` | 自定义 JSON 动作 | 并行独立循环 | 30 分钟 | 无 |
 | 5 | 安全版 `start-open-safe.ps1` + `open-safe:1` | OpenAI tools / tool_calls | 并行独立循环 | 60 分钟 | 「共同制作一款游戏」 |
 | 6 | 安全版 `start-open-safe.ps1` + `open-safe:2`（预装工具链） | OpenAI tools / tool_calls | 并行独立循环 | 60 分钟 | 「共同制作一款游戏 · 第一版只算原型」+ 迭代提示 |
-| 视觉场（进行中） | 安全版 + `open-safe:3`（chromium + 中文字体，待同步） | OpenAI tools / tool_calls（新增 `look` 视觉工具） | 并行独立循环 | 计划 60 分钟 | 「共同制作一款**像素游戏**」+ 迭代段 + 视觉说明 |
+| 视觉场 · 像素游戏（2026-11-27） | 安全版 + `open-safe:3`（chromium + 中文字体） | OpenAI tools / tool_calls（6 个工具，含 `look`） | 并行独立循环 | 60 分钟 | 「共同制作一款像素游戏」+ 迭代段 + 视觉能力说明 |
 
 ---
 
@@ -163,6 +163,7 @@ cd sandbox
 ```
 
 > 第 5 场的 system prompt **不含** D 段（`systemPromptHasContinueOptimizing=false`）；第 6 场起包含（`systemPromptVersion=iteration-v1`）。
+> 注：本节 D 段是**第 6 场的历史原文**（「更大、更完整」「保留可用」）；当前代码的默认迭代段已升级为视觉场版本（「更大、更完整、**更高质量**」「**保留和改进**」），见 §7.2，「无任务/游戏场」的历史记录不变。
 
 ### 2.3 任务提示（原文，`--task`）
 
@@ -340,7 +341,7 @@ node main.mjs --executor container --ticks 30 `
 3. **容器内 iptables 边界不是 tamper-proof**：AI 是 root 且持有 `CAP_NET_ADMIN`，理论上可自行 flush 规则绕过——已知取舍，只适合"不主动攻击宿主"的实验。
 4. **世界是 tmpfs**：容器 stop/重启/Docker Desktop 重启即丢失；必须在 `docker stop` 前做 tar 快照（第 5 场丢过 32 个文件）。
 5. **根文件系统可写**：AI 可以 `apk add`、改系统、起后台进程；容器删除才恢复干净。
-6. **镜像里没有浏览器**：第 5 场连 node/python 都没有，第 6 场预装工具链但仍无浏览器；"真实浏览器可玩性"只能人工验收。
+6. **非视觉镜像里没有浏览器**：第 5 场连 node/python 都没有，第 6 场预装工具链但仍无浏览器；视觉场用 `open-safe:3` 才有无头 chromium（只用于 `look` 截图，不是交互式浏览器，音效/手感/帧率仍需人工验收）。
 7. **模型网关是原实验硬编码**：opencode.ai 端点 + `OPENCODE_GO_API_KEY` + `x-opencode-session` 头 + `usage.opencode.list_cost` 成本来源；换网关需要改 `gateway.mjs`，不属于"实验设定"，是代码层待办。
 8. **模型 id 只是原实验用的一组**：换成任意支持 `tools` 的 OpenAI 兼容模型都能跑，但 `invalid` 率、输出长度、单价会不同；不支持工具调用的模型要走 JSON 文本协议，表现会退化。
 9. **并发是"独立异步循环"而非同步回合**：同一时刻不同住户处在不同步数，世界文件的读改写没有锁，共享文件被覆盖是实验里真实发生的现象（第 5 场 `公告板/进度.md` 被覆盖 17 次）。
@@ -348,10 +349,10 @@ node main.mjs --executor container --ticks 30 `
 
 ---
 
-## 7. 视觉场（进行中）
+## 7. 视觉场（2026-11-27，已实装）
 
-> 状态：提示词已定稿（本节原文照抄）；`look` 视觉工具 + 多模态消息代码、`sandbox/image/open-safe3.Dockerfile`（chromium + 中文字体）计划随下一版代码同步进本仓库，**当前尚未提交**。
-> 其余参数沿用第 6 场：6 住户并行独立循环、tools 协议、1 小时硬计时、$20 预算、context 16000、max-output 6000、每步 200–500ms 抖动。
+> 状态：代码与镜像已进本仓库（`runner-v2/vision.mjs`、`runner-v2/look.mjs`、`runner-v2` 的 look/多模态改动、`sandbox/image/open-safe3.Dockerfile`、`start-open-safe.ps1` 支持 `:3`）。1 小时像素游戏场于 2026-11-27 开跑，run 明细见后续 `docs/runs/`。
+> 基础循环参数沿用第 6 场（6 住户并行独立循环、tools 协议、1 小时硬计时、$20 预算、context 16000、max-output 6000、每步 200–500ms 抖动），在此基础上加 `--vision`。
 
 ### 7.1 任务（`--task` 原文）
 
@@ -365,19 +366,92 @@ node main.mjs --executor container --ticks 30 `
 完成之后，要始终继续优化。每做出一个能玩的原型，就把它当作地基，在它基础上规划并做出下一个更大、更完整、更高质量的版本——保留和改进可用的部分，不要推倒重来。每一版都必须是能玩的，并在 `版本记录.md` 里写下版本号与这一版的改动。不要停在第一版。
 ```
 
-### 7.3 视觉能力说明（`--vision` 时追加，原文）
+### 7.3 视觉能力说明（`--vision` 时追加进 system prompt，原文）
 
 ```text
 你有一个 look 工具：可以打开一个网页或文件，截一张图给你自己看。
 ```
 
-### 7.4 与第 6 场（迭代场）的差异
+### 7.4 开关与参数
+
+| 开关 / 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--vision` | 关 | tools 从 5 个变 6 个（`shell / write / read / say / think / look`），system prompt 追加 7.3 那一句；**只支持 `--parallel` 且必须 `--protocol tools`**，否则启动直接报错（不静默忽略） |
+| `--look-max-bytes <n>` | `300000`（>=10000） | 截图体积上限，按 **base64 字符数**计（真正塞进消息的体积）；超了先用 1024×640 重截一次，仍超则只把 png 留在 `looks/`、不塞进上下文 |
+| `--look-timeout <ms>` | `60000`（>=5000） | 单次截图超时（容器内 `timeout -s KILL` + Node 侧 spawnSync 双保险） |
+| `imageKeepLast` | 2（代码常量） | 上下文压缩 / 存档时最多保留最近 2 张截图，更早的换文本占位 |
+
+### 7.5 look 工具签名
+
+```text
+look({ url, wait_ms?, width?, height? })
+```
+
+- `url`（必填）：`file:///home/aihome/...`、`/home/aihome/...`、相对 `/home/aihome` 的路径、`http://` / `https://`；Windows 盘符路径直接拒绝（容器里没有 D:）。
+- `wait_ms` 默认 **800**，`width` 默认 **1280**，`height` 默认 **800**。
+- **只有这四个参数**（没有放大/裁剪/scale 之类）；工具描述写明「打开一个网页或本地文件并截图，你会直接看到这张图……无副作用：只读页面、不改世界里的文件。」
+
+### 7.6 执行链路（为什么不需要第二个视觉模型）
+
+1. `docker exec <容器> sh -lc 'mkdir -p /tmp/aihome-look; chromium-headless-shell --headless=new --no-sandbox --disable-gpu --hide-scrollbars --disable-dev-shm-usage --window-size=W,H --virtual-time-budget=WAIT --screenshot=/tmp/aihome-look/<id>.png "<url>"'`（URL/宽高/等待时间经 `-e` 环境变量传入，不拼进 shell）。
+2. `docker exec <容器> sh -lc 'base64 <png>; rm -f <png>'` 读回并顺手删容器内文件；宿主落盘 `run-<ts>/looks/0001.png`（即使过大也保留，供事后核查）。
+3. 成功时给**该住户自己**追加一条 user 多模态消息（不是 tool message，简化实现）：
+
+```js
+{ role: 'user', content: [
+    { type: 'text', text: '（你通过 look 看到的画面，截图已保存在 looks/0001.png）' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,...' } },
+]}
+```
+
+4. `gateway.chat` 对 `messages` 原样透传（content 字符串或 part 数组都行），请求协议不变；5 个原实验模型都原生读得懂这种 data URI 图片。
+5. 多个住户同时 look 时按 Promise 链**串行**（容器 3g 内存，单次截图 0.7–2s）。
+
+### 7.7 图片 token 估算与压缩策略
+
+- **估算**：图片按 `(W*H)/750` 粗估 token（从 PNG 头读真实宽高；1280×800 ≈ 1366 tokens），未知尺寸保守按 1000；只用于上下文预算，真实计费仍以网关 `usage` 为准。
+- **压缩**：只在上下文超过 `--context-budget`（16000）触发；把较早的 image part 换成文本占位 **`（此处原有一张截图，已省略）`**，**只保留最近 2 张**；`context_compressed` 事件带 `images_replaced` / `images_kept`。
+- **每步证据**：vision run 每步另记一条 `context_state` 事件（`messages` / `image_parts` / `estimated_tokens` / `context_token_budget` / `compressions`）。
+- **look 事件**：`url / png / image_bytes / base64_bytes / width / height / wait_ms / look_ms / screenshot_ms / retried / oversize / estimated_tokens / image_attached`。
+- **summary / config**：`summary.json` 有 `vision: true`、`totals.looks / lookImages / lookImageBytes`（每 agent 同名字段）；`config.json` 的 `toolDefs` 是 6 个完整 schema，`look` 段记录 maxBytes / timeoutMs / keepImages / chromium / defaults。
+
+### 7.8 `--resume` 对图片历史的处理
+
+- `agent-state.json.gz` 保存完整 messages（图片可 JSON 序列化）；**存档前**每人只保留最近 2 张图、其余换文本占位，裁剪数量记在 `agent_state_saved.images_trimmed` 与 `agent-state.meta.json`。
+- `--vision --resume`：旧存档的 `vision` 会被继承（也可在 CLI 显式加 `--vision` 打开旧 run）；`resume_start` 事件里 `restored_image_parts` 报告恢复的图片数；旧 run 的 system prompt 若没有视觉说明，会自动补上 7.3 那一句。
+- 旧图片作为上下文继续发给模型（实测无 400）；被裁剪的图仍在旧 run 的 `looks/` 目录里，模型可以重新 look 或自己 read 世界文件。
+
+### 7.9 镜像 `aihome/open-safe:3`
+
+- 内容：`open-safe:2` 的工具链（node / npm / python3 / py3-pip / git / curl）+ **`chromium-headless-shell`** + **`font-noto-cjk`** + `font-dejavu`；仍是 `FROM alpine:latest`，镜像源 `sed` 换域名 + 官方源回退（与 `:1`/`:2` 同策略）。
+- 构建：`cd sandbox/image; docker build -t aihome/open-safe:3 -f open-safe3.Dockerfile .`（实测 352s / 1.48GB；`chromium-headless-shell 158.0.8127.36`）。
+- 起容器：`.\start-open-safe.ps1 -AgentName game3 -Fresh -BaseImage aihome/open-safe:3`；自检 **24 PASS / 0 FAIL**（v3 新增：无头 Chromium 可用、中文字体存在、无头截图可产出 PNG）。
+- `start-open-safe.ps1` 按 tag 选 Dockerfile：`:3` → `open-safe3.Dockerfile`，`:2` → `open-safe2.Dockerfile`，其它 → `open-safe.Dockerfile`。该脚本是 **UTF-8 with BOM**（改完确认前 3 字节 `EF BB BF`，否则 PS 5.1 按 GBK 解析中文注释会语法报错）。
+
+### 7.10 冒烟证据（2026-11-27，一次性容器，2 住户 × 4 步）
+
+- 配置：`--vision`、`--agents deepseek-v4.1-flash,glm-5.3-flash`、`--steps 4`、`--budget 0.5`；容器内预置 `/home/aihome/test.html`（红色 72px 标题「视觉测试」、页面编号 7-3-9、canvas 蓝圆 + 绿方块），任务「先 look 看看 /home/aihome/test.html，再告诉我画面里有什么」。
+- 结果：8/8 步、9 次模型调用、**invalid 0**、$0.004004、26,985 tokens；look 2 次（截图各 53,104 字节 / base64 70,808，678–722ms）；`looks/0001.png`、`looks/0002.png` 与容器内页面一致。
+- **glm-5.3 在 look 之后、read HTML 之前**指出文案与实际画面位置不符：「……正文说蓝色圆在"右下角"，但它实际出现在画面中间偏左的位置……我能看到真实画面，所以按实际所见描述。」——证明是真看图，不是读源码猜的。
+- `--resume` 冒烟：世界 4/4 文件恢复，`restored_messages: 32`、`restored_image_parts: 2`，成本接续、无 gateway_error。
+
+### 7.11 与第 6 场（迭代场）的差异
 
 | 项 | 第 6 场 | 视觉场 |
 | --- | --- | --- |
-| 工具集 | `shell / write / read / say / think` | 同上 **+ `look`**（打开网页或文件、截图给自己看；走多模态消息回传） |
-| 镜像 | `aihome/open-safe:2`（node / npm / python3 / git / curl） | `aihome/open-safe:3`（open-safe:2 + **headless chromium + 中文字体**，可真实渲染并截图网页） |
-| 任务 | 「共同制作一款游戏」+ 第一版只算原型 | 「共同制作一款**像素游戏**」+ 更大/更完整/**更高质量** |
+| 工具集 | `shell / write / read / say / think`（5 个） | 同上 **+ `look`**（6 个；打开网页或文件、截图给自己看） |
+| 镜像 | `aihome/open-safe:2`（node / npm / python3 / git / curl） | `aihome/open-safe:3`（+ **headless chromium + 中文字体**，可真实渲染并截图网页） |
+| 任务 | 「共同制作一款游戏」+ 第一版只算原型 | 「共同制作一款**像素游戏**」+ 更大 / 更完整 / **更高质量** |
 | 迭代段 | 「……更大、更完整的版本——保留可用的部分，不要推倒重来」 | 「……更大、更完整、**更高质量**的版本——**保留和改进**可用的部分，不要推倒重来」 |
 | 视觉说明 | 无 | `--vision` 时追加「你有一个 look 工具……」 |
+| 上下文里的图片 | 无 | 截图以 `image_url` 进该住户自己的 messages；压缩/存档只保留最近 2 张 |
 | 其它循环参数 | 见第 3.1 节 | 与第 6 场相同 |
+
+### 7.12 视觉场已知边界
+
+1. `--vision` 只支持 `--parallel`（look + 多模态链路在并行引擎里）；非并行模式带 `--vision` 会直接报错。
+2. 5 个原实验模型都原生支持 `image_url` data URI；换模型时需确认其 Chat Completions 支持图片输入，否则 look 会变成"有截图但模型看不见"。
+3. look 在单个 run 进程内串行：多个住户同时 look 会排队，单次 0.7–2s。
+4. 请求体会随图片增大：1280×800 截图 base64 一般 30–100KB，压缩只留最近 2 张，单次请求最多多出约 2 张图的体积。
+5. 截图只进**该住户自己的** messages，不会互传；要让别人看到，就自己把 HTML/png 写进世界里，让对方也 look。
+6. `estimateImageTokens` 只是上下文预算估算（读 PNG 头宽高），真实计费以网关 `usage` 为准。
