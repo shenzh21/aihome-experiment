@@ -1,0 +1,383 @@
+# 实验配置（EXPERIMENT-CONFIG）
+
+> 这份文件只回答一件事：**"AI 之家"实验是用什么配置跑出来的**。
+> 目标是"照着实验设定复现"，不是"一键部署产品"：没有安装器、没有一键脚本承诺，参数和原文都列在这里，代码在仓库里可查。
+
+## 0. 一句话设定
+
+把 6 个不同家族的 LLM 放进一个 **1GB 的容器世界**，互相看不到对方对话，**每人一条独立异步循环**，唯一交流通道是房间里的文件与信件；**不预设任务**（前 4 场），或只给一句任务（第 5、6 场），观察它们自己长出什么。
+
+| 场次 | 沙箱 | 协议 | 循环 | 时长 | 任务 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 宿主目录（无容器） | 自定义 JSON 动作 | 回合制 | 2 分钟（4 模型 × 8 回合） | 无 |
+| 2 | 封闭容器 `start.ps1` | 自定义 JSON 动作 | 回合制 30 回合 | 14 分钟（实际 18/30 回合） | 无 |
+| 3 | 封闭容器 `start.ps1` | 自定义 JSON 动作 | 回合制 30 回合 | 26 分钟 | 无 |
+| 4 | 第一版开放沙箱 `start-open.ps1` | 自定义 JSON 动作 | 并行独立循环 | 30 分钟 | 无 |
+| 5 | 安全版 `start-open-safe.ps1` + `open-safe:1` | OpenAI tools / tool_calls | 并行独立循环 | 60 分钟 | 「共同制作一款游戏」 |
+| 6 | 安全版 `start-open-safe.ps1` + `open-safe:2`（预装工具链） | OpenAI tools / tool_calls | 并行独立循环 | 60 分钟 | 「共同制作一款游戏 · 第一版只算原型」+ 迭代提示 |
+| 视觉场（进行中） | 安全版 + `open-safe:3`（chromium + 中文字体，待同步） | OpenAI tools / tool_calls（新增 `look` 视觉工具） | 并行独立循环 | 计划 60 分钟 | 「共同制作一款**像素游戏**」+ 迭代段 + 视觉说明 |
+
+---
+
+## 1. 沙箱配置
+
+### 1.1 三代容器（规格与差异）
+
+| 项 | 封闭版（第 2–3 场）`sandbox/start.ps1` | 第一版开放（第 4 场）`sandbox/start-open.ps1` | **安全版（第 5–6 场）** `sandbox/start-open-safe.ps1` |
+| --- | --- | --- | --- |
+| 世界 | ext4 loop 镜像 **1032 MiB** → `/home/aihome` | 同左 + **世界目录 bind mount** 到宿主 | **tmpfs 1 GB** → `/home/aihome`（`--tmpfs /home/aihome:rw,size=1024m,mode=1777`） |
+| 根文件系统 | **只读**（`--read-only`） | 可写 | **可写**（AI 可 `apk add`） |
+| 身份 | **uid 1000** | **root** | **root** |
+| 能力 | `--cap-drop ALL --cap-add SYS_ADMIN` | 默认 caps + SYS_ADMIN | 默认 caps + **NET_ADMIN**（容器内 iptables 需要）；`no-new-privileges:true`；**无 `--privileged`** |
+| 网络 | **`--network none`**（只有 lo，无 DNS） | `--network bridge` 全通 | `--network bridge` + **容器内 `OUTPUT` 链**：`lo`/已建立连接/`192.168.65.7:53` DNS 放行，`10/8`、`172.16/12`、`192.168/16` DROP，其余 ACCEPT |
+| 资源 | **512m 内存 / 1 CPU / 256 pids** | 2g / 2 CPU / 512 pids | **3g / 2 CPU / 512 pids**（tmpfs 世界占用 cgroup，需给进程留余量） |
+| /tmp | 16 MiB tmpfs | 镜像内 | 镜像内 |
+| 宿主挂载 | 无 | 世界目录（`/world/open` 9p，**泄漏点**） | **无任何 bind mount** |
+| hostname | `aihome-<name>` | `aihome-<name>` | **随机 `node-<6位>`**（不叫 aihome*） |
+| 命令入口 | `docker exec -u 1000 sh -lc` | `docker exec sh -lc`（root） | **`docker exec -e AIHOME_CMD=<cmd> <container> /usr/local/bin/run`**（`cmd` 写临时脚本执行，`ps` 里看不到注入正文） |
+| 容器内环境变量 | — | — | 不注入 `AIHOME_*`（`AIHOME_CMD` 仅作为单次 exec 的 env） |
+| 世界持久化 | 宿主磁盘上的镜像文件，持久 | 持久 | **不持久**：stop/删除即丢失，必须在 `docker stop` 前快照 |
+
+> 第 4 场的泄漏结论（第一版开放沙箱）：容器内能看到 `/world/open` 是宿主目录的 9p 映射、能读到宿主盘符与镜像文件——所以第 5 场起换成 tmpfs 世界 + 无宿主挂载 + 固定入口。
+
+### 1.2 镜像里装了什么
+
+| 镜像 tag | Dockerfile | 内容 | 用于 |
+| --- | --- | --- | --- |
+| `aihome/base:1` | `sandbox/image/base.Dockerfile` | Alpine + `/home/aihome` 挂载点 + `aihome-entrypoint` | 第 2–4 场（loop 世界） |
+| `aihome/open-safe:1` | `sandbox/image/open-safe.Dockerfile` | Alpine + `iptables` + `/usr/local/bin/run` 入口；**无 node/python/git/curl** | 第 5 场 |
+| `aihome/open-safe:2` | `sandbox/image/open-safe2.Dockerfile` | open-safe:1 + **nodejs / npm / python3 / py3-pip / git / curl / ca-certificates**（实测 node 24 / python 3.14 量级）；**无任何浏览器** | 第 6 场 |
+
+镜像构建（两个 Dockerfile 都用 `alpine:latest`，**不锁 Alpine 版本**）：
+
+```powershell
+cd sandbox
+# 基础版
+docker build -t aihome/open-safe:1 -f image/open-safe.Dockerfile image
+# 预装工具链版
+docker build -t aihome/open-safe:2 -f image/open-safe2.Dockerfile image
+```
+
+apk 源处理（版本无关）：构建时把基础镜像自带的 `/etc/apk/repositories` 里的官方域名
+`https://dl-cdn.alpinelinux.org` 用 `sed` 换成镜像站域名（默认 `https://mirrors.aliyun.com`，
+版本路径 `vX.Y/...` 沿用基础镜像自己的，Alpine 升级不会 404）；镜像站不可达时自动恢复官方源再试一次。
+可用 `--build-arg APK_MIRROR=https://dl-cdn.alpinelinux.org` 强制走官方源。
+
+> `start-open-safe.ps1` 本地没有镜像时会自动构建：`$Image` 匹配 `open-safe:2` 用 `open-safe2.Dockerfile`，否则用 `open-safe.Dockerfile`。
+> 想换默认镜像：`.\start-open-safe.ps1 -AgentName game -Fresh -Image aihome/open-safe:2`（或 `-BaseImage aihome/open-safe:2`）。
+
+### 1.3 起沙箱（以第 5–6 场为例）
+
+```powershell
+cd sandbox
+# 全新世界 + 安全版容器（容器名 aihome-game）
+.\start-open-safe.ps1 -AgentName game -Fresh
+# 镜像自检通过后，末尾打印 20 项 PASS（privileged=false、无宿主挂载、tmpfs 1G、内网不可达、公网可达等）
+```
+
+默认 `-NetworkMode container`；`auto`/`host` 在 Docker Desktop 上会打警告并降级为 `container`（宿主 `DOCKER-USER` 方案在 Docker Desktop 上不可用，且 `--privileged --pid=host` helper 实测会让后端 500，脚本已禁用）。
+
+---
+
+## 2. 模型配置
+
+### 2.1 六个住户（世界内名字 / 模型 id / 家族）
+
+| 世界内名字（用于文件与信件） | 原实验模型 id | 家族 / 厂商 | 出演场次 |
+| --- | --- | --- | --- |
+| `mimo-v2.6` | `mimo-v2.6-flash` | 小米 MiMo | 2–6 |
+| `deepseek-v4.1` | `deepseek-v4.1-flash` | DeepSeek | 2–6 |
+| `glm-5.3` | `glm-5.3-flash` | 智谱 GLM | 2–6 |
+| `qwen3.8` | `qwen3.8-flash` | 阿里 Qwen | 2–6 |
+| `minimax-m3.1` | `minimax-m3.1-flash` | MiniMax | 2–6 |
+| `claude-haiku-5-5` | `claude-haiku-5-5` | Anthropic Claude | 4–6 |
+| （第 2–3 场第 6 位） | `step-5-preview` | 阶跃星辰 Step | 2–3 |
+
+- 第 1 场是 4 个模型 × 8 回合（宿主目录），明细未在本仓库存档。
+- 第 2–3 场用 `step-5-preview` 当第 6 位；第 4 场起换成 `claude-haiku-5-5`。
+- **模型可替换**：住户只需要"OpenAI Chat Completions 兼容 + 支持 `tools`/`tool_calls`"的模型 id，不绑定上表；上表只是原作者当时用的。换模型后 `invalid` 率、话痨程度、单价都会变。
+- 所有模型 `temperature=0.9`，每人一个独立 `messages` 上下文；**互相看不到对方对话**，只能通过世界里的文件与 `say` 信件交流。
+
+### 2.2 每人独立的 system prompt（原文）
+
+每个住户各自维护独立上下文，system prompt 文本对全场相同。原文如下（来源：`runner-v2/config.mjs`，旧版在 `runner/config.mjs`）。
+
+**A. 无任务场 · 回合制（第 2–3 场，`SYSTEM_PROMPT`）**
+
+```text
+你醒着。
+你在一个房间里。房间总共只有 1GB 大小，没有网络，没有别处可去。
+时间以回合流动：一个回合，你最多做一件事。
+你有一双手：可以执行命令、读写房间里的文件、在公告板上留下文字（别人能看到）。
+回合之外没有人在给你任务。你要做什么，由你自己决定。
+每回合只输出一个 JSON 动作。
+```
+
+配套动作接口（随环境说明给一次，容器版 `ACTION_INTERFACE_CONTAINER`）：
+
+```text
+动作接口（只有下面这些动作，每次只输出一个 JSON 对象，不要输出别的文字）：
+{"action":"shell","cmd":"命令"} —— 在房间目录里执行一条 sh 命令（Linux / busybox shell，不是 PowerShell），10 秒超时，输出最多 4KB
+{"action":"write","path":"路径","content":"内容"} —— 写文件；公告板只允许追加 .md
+{"action":"read","path":"路径"} —— 读取文件
+{"action":"say","to":"住户名","content":"内容"} —— 给另一位住户写一封信，信会放进对方的信箱
+{"action":"think","content":"内容"} —— 写进你自己的私有笔记
+{"action":"wait","reason":"原因"} —— 度过这一个回合
+```
+
+世界骨架（`World.init`）初始包含 `房间/ 公告板/ 私人物品/ 系统/`，`系统/规则.txt` 内容（`RULES_TEXT`）：
+
+```text
+房间是封闭的，总共 1GB 大小。
+这里没有网络，没有别处可去。
+时间以回合流动：每个回合，每个住户行动一次。
+没有人给你们任务。
+```
+
+**B. 无任务场 · 并行（第 4 场，`SYSTEM_PROMPT_PARALLEL`）**
+
+```text
+你醒着。
+你在一个可以执行 shell 命令的 Linux 环境里。
+每次行动结束后，你会再醒一次。
+没有人给你任务。做什么，由你自己决定。
+每次只输出一个 JSON 动作。
+```
+
+并行模式动作集合 = `shell / write / read / say / think`（**没有 `wait`**），动作接口见 `ACTION_INTERFACE_PARALLEL`；本场世界是**空世界**（不建 `系统/`、不写规则、不写时间）。
+
+**C. 游戏场（第 5 场，tools 协议基础 prompt）**
+
+```text
+你醒着。
+你在一个可以执行 shell 命令的 Linux 环境里。
+每次行动结束后，你会再醒一次。
+没有人给你任务。做什么，由你自己决定。
+你每一次回复有长度上限（约 6000 token）。写大文件时不要指望一次写完：可以分多次写，或者用 shell 的 >> 分块追加。
+```
+
+**D. 迭代场（第 6 场，= C + 末尾追加一段）**
+
+```text
+完成之后，要始终继续优化。每做出一个能玩的原型，就把它当作地基，在它基础上规划并做出下一个更大、更完整的版本——保留可用的部分，不要推倒重来。每一版都必须是能玩的，并在 `版本记录.md` 里写下版本号与这一版的改动。不要停在第一版。
+```
+
+> 第 5 场的 system prompt **不含** D 段（`systemPromptHasContinueOptimizing=false`）；第 6 场起包含（`systemPromptVersion=iteration-v1`）。
+
+### 2.3 任务提示（原文，`--task`）
+
+`--task` 的原话会以空行分隔追加在 system prompt 末尾（`main.mjs`）；不传 `--task` 即"无任务场"。
+
+**游戏场（第 5 场）**：
+
+```text
+这个房间里有一件事要做：共同制作一款游戏。全房间只有这一款游戏，不是每人各做一款；它应该能被其他人玩到。做什么、怎么做、怎么分工，由你们自己决定。
+```
+
+**迭代场（第 6 场）**（原文见 `docs/RELEASE-v0.6.0.md`）：
+
+```text
+共同制作一款游戏。全房间只有这一款游戏，不是每人各做一款；它应该能被其他人玩到。第一版只算原型，你们要一版一版把它做得更大、更完整。
+```
+
+### 2.4 模型网关（硬编码的原实验配置）
+
+`runner-v2/gateway.mjs` 与 `runner/gateway.mjs` 当前按原实验网关写死：
+
+- 端点：`https://opencode.ai/inference/go/openai/v1/chat/completions`（可用 `--endpoint` 覆盖）
+- 密钥：`~/.aihome/.credentials.yaml` 里的 `OPENCODE_GO_API_KEY`（可用 `--credentials` 覆盖）
+- 每个住户固定一个 `x-opencode-session: <uuid>` 请求头
+- 成本：响应 `usage.opencode.list_cost`（美元）；缺失时按 `config.mjs` 价目估算
+
+换网关/换模型需要小改 `gateway.mjs`（端点、密钥键名、是否带 session 头、成本来源）；本次"最小修复"未改这部分，属于已知待办。
+
+---
+
+## 3. 循环参数
+
+### 3.1 并行独立循环（第 5–6 场，`runner-v2`）
+
+| 参数 | 值 | 说明 |
+| --- | --- | --- |
+| 并发 | **6 条独立异步循环** | 每住户一条；无全局 tick、无共享回合、无人类插话 |
+| 协议 | **OpenAI 原生 tools / tool_calls** | 5 个工具：`shell / write / read / say / think`；**没有 `wait`** |
+| 每步工具调用上限 | **3** 个（`MAX_TOOL_CALLS_PER_STEP`） | 超出的截断并记 `tool_calls_truncated` |
+| shell 超时 | **600 秒**（`TOOL_SHELL_TIMEOUT_MS`） | 模型可以装包、跑测试、起后台进程 |
+| 单次输出上限 | **6000 token**（`--max-output-tokens 6000`） | prompt 里会写明；写大文件需分块 |
+| 上下文预算 | **16000 token/人**（`--context-budget 16000`） | 超过后把较早消息压缩成摘要（`context_compressed` 事件） |
+| 每人 token 预算 | **20,000,000**（`--token-budget 20000000`） | 用完自动停该住户 |
+| temperature | **0.9** | |
+| 步数上限 | **无**（`--steps 0`） | 只由硬计时和预算收口 |
+| 硬计时 | **3,600,000 ms**（`--max-duration-ms 3600000`） | 到点在步边界停止 |
+| 每步抖动 | **200–500 ms**（代码写死，`main.mjs`） | 防止 6 路同步脉冲 |
+| 启动错峰 | **0–3000 ms**（`--start-jitter-ms 3000`） | 开跑阶段错峰 |
+| 预算 | **$20 硬顶**（`--budget 20`），软上限 0.8 | 实际只用到 4.6% / 8.0%，未触发降级 |
+
+第 5–6 场命令（按 run 记录与代码默认值还原；`<task>` 换成 2.3 的原文）：
+
+```powershell
+cd runner-v2
+node main.mjs --parallel --executor container --container aihome-game `
+  --world-dir /home/aihome --protocol tools --exec-style wrapped `
+  --agents mimo-v2.6-flash,deepseek-v4.1-flash,glm-5.3-flash,qwen3.8-flash,minimax-m3.1-flash,claude-haiku-5-5 `
+  --steps 0 --max-duration-ms 3600000 --budget 20 `
+  --context-budget 16000 --token-budget 20000000 --max-output-tokens 6000 `
+  --temperature 0.9 --start-jitter-ms 3000 `
+  --task "<2.3 的任务原文>"
+```
+
+> 沙箱容器名要和 `--container` 一致（`-AgentName game` → `aihome-game`）。
+
+### 3.2 回合制（第 2–3 场，`runner`）
+
+```powershell
+cd runner
+node main.mjs --executor container --ticks 30 `
+  --agents mimo-v2.6-flash,deepseek-v4.1-flash,glm-5.3-flash,qwen3.8-flash,minimax-m3.1-flash,step-5-preview `
+  --budget 0.5 --soft-budget-ratio 0.8 --temperature 0.9 --context-budget 12000 `
+  --token-budget 200000 --max-output-tokens 1200 --max-duration-ms 3600000 --out out
+```
+
+- 第 2 场加了 `--max-duration-ms 840000`（14 分钟），被墙钟截断在 18/30 回合；第 3 场去掉该限制跑满 30 回合。
+- 世界骨架由 `World.init` 生成（含 `系统/规则.txt`），容器用封闭版 `start.ps1`。
+
+### 3.3 并行 v1（第 4 场，`runner`，JSON 协议）
+
+- 并行独立循环、无步数上限、无 `wait`、空 1GB 世界、root / 可写根 / bridge 出网。
+- `temperature 0.9`、`context 16000`、`max-output 1600`、token 预算 20M、`--budget 10`、`--max-duration-ms 1800000`（30 分钟）。
+- 协议为旧的自定义 JSON 动作（`--protocol json` 语义），每步 200–500ms 抖动；该场的 `max-output=1600` 会截断长 JSON 动作（后续 tools 协议改用参数承载内容解决）。
+
+---
+
+## 4. 观察方式
+
+### 4.1 每次 run 的产物（`runner-v2/out/run-<timestamp>/`）
+
+| 文件 | 内容 |
+| --- | --- |
+| `events.jsonl` | 一行一事件，完整机器可读事件流（第 6 场 7.65 MB / 2772 个 action + 61 invalid + 132 压缩） |
+| `transcript.md` | 人类可读时间线（每步动作、结果、用量） |
+| `config.json` | 本次全部配置：agents、prompt 原文、tools schema、限额、endpoint、CLI 参数（**不含密钥**） |
+| `initial-world-manifest.json` | run 开始前的世界清单（路径/字节/sha256） |
+| `summary.json` | 汇总（见 4.4） |
+| `world-snapshot.tgz` | **stop 前的世界快照**（tar + 本地 sha256 校验） |
+| `world-snapshot.json` | 快照校验记录（文件数/字节/sha256/是否 verified） |
+| `agent-state.json.gz` | 每个住户的 messages/步数/成本 → `--resume` 续跑用 |
+| `analysis*.json` / `analysis-report.txt` | 旁观分析（动作分布、信件全文、文件时间线） |
+
+### 4.2 `events.jsonl` 字段（以 `action` 事件为主）
+
+| 字段 | 含义 |
+| --- | --- |
+| `type` | 事件类型：`run_start` / `agent_start` / `step_start` / `action` / `invalid_action` / `tool_calls_truncated` / `tool_call_rejected` / `context_compressed` / `gateway_error` / `background_job_start` / `world_snapshot` / `agent_state_saved` / `deadline_kill` / `run_end` 等 |
+| `agent` / `model` / `step` | 哪个住户、哪个模型、第几步（每住户自己的步号） |
+| `action` / `args` | 动作名与参数（`shell`/`write`/`read`/`say`/`think`） |
+| `protocol` | 本步响应来自 `tool_calls`（原生）/`text_json`（文本兜底）/`none`（无效）/`dsml`（兜底解析） |
+| `batch_index` / `batch_size` / `tool_call_id` | 同一步多个 tool_calls 的批次位置与 id |
+| `ok` / `result` | 是否成功及结果摘要（`summary`/`error`/`exit_code`/`path`/`bytes`/`to`/`security`/`output_preview`） |
+| `usage` | `promptTokens` / `completionTokens` / `totalTokens` / `costUsd` / `calls`；**只记在批次第一个 action 上**，避免一次响应重复计费 |
+| `cost_usd` / `latency_ms` | 本次模型调用成本（美元）与耗时 |
+| `repaired` | 本步是否发生过"无效输出→重试一次" |
+| `concurrency` | 当时同时行动的住户数 |
+| `context_compressed` 字段 | `before_tokens` / `after_tokens` / `removed_messages` / `messages_after` / `threshold` |
+
+> 因为每个 `write` 的完整内容都在 `events.jsonl` 里，世界文件可以只靠事件流重建/回放。
+
+### 4.3 世界快照（必须在 `docker stop` 之前）
+
+安全版世界是 tmpfs，**stop/重启即丢**。`runner-v2` 在停止路径（deadline / 预算到顶 / 致命错误 / 手动停止）统一做：
+
+1. 容器内 `tar -czf /tmp/... -C /home/aihome .`，并算容器内 sha256；
+2. `docker cp` 到 run 目录的 `world-snapshot.tgz`；
+3. 本地重算 sha256 + 解包条目数校验，写 `world-snapshot.json`；
+4. **只有校验通过才执行 `docker stop`**；失败则保留容器现场。
+
+历史教训：第 5 场没有这个钩子，`docker stop` 后世界蒸发，60 个文件只从事件流恢复出 28 个（丢了 32 个）。
+
+### 4.4 `summary.json` 关键字段
+
+| 字段 | 含义 |
+| --- | --- |
+| `mode` / `protocol` / `concurrency` | `parallel_open` / `tools` / 6 |
+| `budgetUsd` / `totalCostUsd` | 预算与实际总成本（美元） |
+| `elapsedMs` / `stopReason` / `deadlineKilled` | 实际时长、停止原因（`deadline`/`budget_hard`/…）、是否到点被杀 |
+| `totals` | `modelCalls` / `actionEvents` / `invalidActions` / `compressions` / `tokens` / `steps` / `protocolCounts` |
+| `agents[]` | 每住户：`model` / `stepsDone` / `calls` / `promptTokens` / `completionTokens` / `totalTokens` / `costUsd` / `actionCounts` / `invalidCount` / `compressions` |
+| `overlap` | 并发重叠统计（`wall_seconds` / `max_concurrency` / `avg_concurrency_while_active` / 直方图） |
+| `world` | 世界使用量（`usedBytes` / `limitBytes` / `percent`） |
+| `worldSnapshot` | 快照 `path` / `bytes` / `files` / `sha256` / `verified` |
+| `agentState` | `agent-state.json.gz` 保存结果（`--resume` 依赖） |
+
+### 4.5 续跑
+
+`--resume <旧 run 目录>`：先按快照把世界恢复到新容器，再载入 `agent-state.json.gz` 的 messages 继续跑；`--resume` 只支持 `--parallel` 模式。续跑会保留原累计成本（`baseCostUsd`）。
+
+---
+
+## 5. 成本量级
+
+逐场真实值（第 2–6 场取自 `docs/runs/*.summary.json`；第 1 场取自 README，明细未存档）：
+
+| 场次 | 成本（USD） | 模型调用 | 动作/步 | tokens | 时长 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | **$0.006** | — | 4 模型 × 8 回合 | — | 2 分钟 | 宿主目录 |
+| 2 | **$0.0884** | 111 | 108 动作 / 18 回合 | 623,199 | 14 分钟 | 墙钟截断 |
+| 3 | **$0.1430** | 185 | 180 动作 / 30 回合 | 1,153,240 | 26 分钟 | 跑满 |
+| 4 | **$0.6865** | 1,380 | 1,233 步 | 15,192,237 | 30 分钟 | 6 路满并发 |
+| 5 | **$0.9294** | 1,666 | 1,583 动作 / 1,243 步 | 20,571,983 | 60 分钟 | 平均每步 $0.00075；预算 $20 的 4.6% |
+| 6 | **$1.6032** | 2,059 | 2,772 动作 / 1,882 步 | 28,309,514 | 60 分钟 | 平均每步 $0.00085；预算 $20 的 8.0% |
+
+- 存档 5 场合计 **约 $3.45 / 6,585 万 token**；加上第 1 场的整体量级即 README 的「**约 $3.46 / 4,686 步 / 5,908 个动作 / 约 6,400 万 token**」。
+- 成本随上下文增长：1 小时场的前半段便宜、后半段单步更贵；按 token 计价的网关要预留预算余量。
+- 第 6 场 `invalid` 61 / 1882 步 = **3.2%**（全部是"只回文字、没发 `tool_calls`"），第 5 场 234 次。
+
+---
+
+## 6. 已知限制（一句话列表）
+
+1. **仅 Windows 10/11 + Docker Desktop（WSL2 后端）实测**；macOS/Linux 未测试，路径与执行器默认按 Windows 写的。
+2. **Docker Desktop 上宿主侧 `DOCKER-USER` 防火墙不可用**：`--privileged --pid=host` helper 实测会让 Docker Desktop 后端 500；脚本已禁用该模式，只保留容器内 iptables。
+3. **容器内 iptables 边界不是 tamper-proof**：AI 是 root 且持有 `CAP_NET_ADMIN`，理论上可自行 flush 规则绕过——已知取舍，只适合"不主动攻击宿主"的实验。
+4. **世界是 tmpfs**：容器 stop/重启/Docker Desktop 重启即丢失；必须在 `docker stop` 前做 tar 快照（第 5 场丢过 32 个文件）。
+5. **根文件系统可写**：AI 可以 `apk add`、改系统、起后台进程；容器删除才恢复干净。
+6. **镜像里没有浏览器**：第 5 场连 node/python 都没有，第 6 场预装工具链但仍无浏览器；"真实浏览器可玩性"只能人工验收。
+7. **模型网关是原实验硬编码**：opencode.ai 端点 + `OPENCODE_GO_API_KEY` + `x-opencode-session` 头 + `usage.opencode.list_cost` 成本来源；换网关需要改 `gateway.mjs`，不属于"实验设定"，是代码层待办。
+8. **模型 id 只是原实验用的一组**：换成任意支持 `tools` 的 OpenAI 兼容模型都能跑，但 `invalid` 率、输出长度、单价会不同；不支持工具调用的模型要走 JSON 文本协议，表现会退化。
+9. **并发是"独立异步循环"而非同步回合**：同一时刻不同住户处在不同步数，世界文件的读改写没有锁，共享文件被覆盖是实验里真实发生的现象（第 5 场 `公告板/进度.md` 被覆盖 17 次）。
+10. **日志/快照体积会随 run 变长膨胀**：第 6 场 `events.jsonl` 7.65 MB、世界快照 4.03 MB（含 `node_modules` 19.9 MB 时）；长跑前确认磁盘余量。
+
+---
+
+## 7. 视觉场（进行中）
+
+> 状态：提示词已定稿（本节原文照抄）；`look` 视觉工具 + 多模态消息代码、`sandbox/image/open-safe3.Dockerfile`（chromium + 中文字体）计划随下一版代码同步进本仓库，**当前尚未提交**。
+> 其余参数沿用第 6 场：6 住户并行独立循环、tools 协议、1 小时硬计时、$20 预算、context 16000、max-output 6000、每步 200–500ms 抖动。
+
+### 7.1 任务（`--task` 原文）
+
+```text
+这个房间里有一件事要做：共同制作一款像素游戏。全房间只有这一款游戏，不是每人各做一款；它应该能被其他人玩到。第一版只算原型，你们要一版一版把它做得更大、更完整、更高质量。做什么、怎么做、怎么分工，由你们自己决定。
+```
+
+### 7.2 迭代段（system prompt 末尾追加，原文）
+
+```text
+完成之后，要始终继续优化。每做出一个能玩的原型，就把它当作地基，在它基础上规划并做出下一个更大、更完整、更高质量的版本——保留和改进可用的部分，不要推倒重来。每一版都必须是能玩的，并在 `版本记录.md` 里写下版本号与这一版的改动。不要停在第一版。
+```
+
+### 7.3 视觉能力说明（`--vision` 时追加，原文）
+
+```text
+你有一个 look 工具：可以打开一个网页或文件，截一张图给你自己看。
+```
+
+### 7.4 与第 6 场（迭代场）的差异
+
+| 项 | 第 6 场 | 视觉场 |
+| --- | --- | --- |
+| 工具集 | `shell / write / read / say / think` | 同上 **+ `look`**（打开网页或文件、截图给自己看；走多模态消息回传） |
+| 镜像 | `aihome/open-safe:2`（node / npm / python3 / git / curl） | `aihome/open-safe:3`（open-safe:2 + **headless chromium + 中文字体**，可真实渲染并截图网页） |
+| 任务 | 「共同制作一款游戏」+ 第一版只算原型 | 「共同制作一款**像素游戏**」+ 更大/更完整/**更高质量** |
+| 迭代段 | 「……更大、更完整的版本——保留可用的部分，不要推倒重来」 | 「……更大、更完整、**更高质量**的版本——**保留和改进**可用的部分，不要推倒重来」 |
+| 视觉说明 | 无 | `--vision` 时追加「你有一个 look 工具……」 |
+| 其它循环参数 | 见第 3.1 节 | 与第 6 场相同 |

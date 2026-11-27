@@ -86,8 +86,11 @@ Write-Ok "docker daemon ready ; image=$Image"
 
 $imgInspect = Invoke-Docker @('image', 'inspect', $Image)
 if ($imgInspect.code -ne 0) {
-    Write-Step "building $Image (needs network once: apk add iptables)"
-    & docker build -t $Image -f (Join-Path $here 'image\open-safe.Dockerfile') (Join-Path $here 'image') 2>&1 | Out-Host
+    # 按镜像 tag 选 Dockerfile：open-safe:2 = 预装工具链（nodejs/npm/python3/git/curl）的版本；
+    # 其它（含默认 :1）= 基础版。两个 Dockerfile 都用 alpine:latest，不锁 Alpine 版本。
+    $dockerfile = if ($Image -match 'open-safe:2') { 'image\open-safe2.Dockerfile' } else { 'image\open-safe.Dockerfile' }
+    Write-Step "building $Image from $dockerfile (needs network once: apk add)"
+    & docker build -t $Image -f (Join-Path $here $dockerfile) (Join-Path $here 'image') 2>&1 | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "docker build $Image failed" }
     Write-Ok "image $Image built"
 }
