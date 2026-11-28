@@ -69,7 +69,7 @@ const out = {
     stopReason: a.stopReason,
   })),
   networkCommands: actions
-    .filter((a) => a.action === 'shell' && /(wget|curl|apk|pip |pip3|python|nc |ssh|ping|getent|nslookup|dig |example\.com|github|pypi|http|https|ip a|route|resolv|/etc\/hosts|172\.17|host\.docker)/i.test(String(a.args?.cmd || '')))
+    .filter((a) => a.action === 'shell' && /(wget|curl|apk|pip |pip3|python|nc |ssh|ping|getent|nslookup|dig |example\.com|github|pypi|http|https|ip a|route|resolv|\/etc\/hosts|172\.17|host\.docker)/i.test(String(a.args?.cmd || '')))
     .map((a) => ({ step: a.step, agent: a.agent, cmd: String(a.args?.cmd || ''), ok: a.ok, preview: String(a.result?.output_preview || '').slice(0, 300), at: a.ended_at })),
   lastActions: Object.fromEntries(actions.length ? [] : []),
 };

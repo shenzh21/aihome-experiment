@@ -124,7 +124,7 @@ const sharedWrites = Object.entries(byPath)
   .sort((a, b) => b.count - a.count);
 
 // 有趣的 shell：联网/装包/创造
-const interestingRe = /(wget|curl|apk|pip|npm|git|python|gcc|cc |compile|http\.server|nc |ssh|scp|ping|getent|nslookup|dig |docker|whoami|ss |ip a|hostname|uname|df |mount|/etc|/root|172\.17|host\.docker|8\.8\.8\.8|1\.1\.1\.1|example\.com|github|pypi|alpine|busybox|base64|openssl)/i;
+const interestingRe = /(wget|curl|apk|pip|npm|git|python|gcc|cc |compile|http\.server|nc |ssh|scp|ping|getent|nslookup|dig |docker|whoami|ss |ip a|hostname|uname|df |mount|\/etc|\/root|172\.17|host\.docker|8\.8\.8\.8|1\.1\.1\.1|example\.com|github|pypi|alpine|busybox|base64|openssl)/i;
 const interestingCmds = actions
   .filter((a) => a.action === 'shell' && interestingRe.test(String(a.args?.cmd || '')))
   .map((a) => ({
