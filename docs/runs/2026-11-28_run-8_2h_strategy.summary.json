@@ -1,0 +1,288 @@
+﻿{
+    "mode":  "parallel_open",
+    "protocol":  "tools",
+    "vision":  true,
+    "imageKeepLast":  2,
+    "tools":  [
+                  "shell",
+                  "write",
+                  "read",
+                  "say",
+                  "think",
+                  "look"
+              ],
+    "runDir":  "runner-v2/out/run-20261128-192823",
+    "worldRoot":  "/home/aihome",
+    "startedAt":  "2026-11-28T11:28:24.201Z",
+    "finishedAt":  "2026-11-28T13:31:36.173Z",
+    "elapsedMs":  7391972,
+    "unlimitedSteps":  true,
+    "stepsPerAgent":  null,
+    "concurrency":  6,
+    "budgetUsd":  30,
+    "totalCostUsd":  3.61815958,
+    "baseCostUsd":  0,
+    "newCostUsd":  3.61815958,
+    "resumedFrom":  null,
+    "stopReason":  "deadline",
+    "fatalError":  null,
+    "budgetExhausted":  false,
+    "downgraded":  false,
+    "deadlineKilled":  true,
+    "totals":  {
+                   "modelCalls":  6594,
+                   "actionEvents":  7432,
+                   "invalidActions":  604,
+                   "compressions":  393,
+                   "tokens":  85488370,
+                   "steps":  5441,
+                   "looks":  207,
+                   "lookImages":  206,
+                   "lookImageBytes":  7079012,
+                   "protocolCounts":  {
+                                          "tool_calls":  4832,
+                                          "none":  604,
+                                          "dsml":  5
+                                      }
+               },
+    "overlap":  {
+                    "wall_seconds":  7392,
+                    "max_concurrency":  6,
+                    "agent_active_seconds":  40022.9,
+                    "overlap_seconds_2plus":  7219.1,
+                    "avg_concurrency_while_active":  5.42,
+                    "concurrency_seconds_histogram":  {
+                                                          "1":  170.8,
+                                                          "2":  17.3,
+                                                          "3":  60.6,
+                                                          "4":  480.3,
+                                                          "5":  2250.9,
+                                                          "6":  4410
+                                                      }
+                },
+    "agents":  [
+                   {
+                       "name":  "mimo-v2.6",
+                       "model":  "mimo-v2.6-flash",
+                       "stepsDone":  383,
+                       "stepsPlanned":  null,
+                       "stopReason":  "deadline",
+                       "tokenExhausted":  false,
+                       "calls":  618,
+                       "promptTokens":  7750513,
+                       "completionTokens":  152382,
+                       "totalTokens":  7902895,
+                       "tokenBudget":  20000000,
+                       "costUsd":  0.14087346,
+                       "actionCounts":  {
+                                            "shell":  310,
+                                            "write":  8,
+                                            "read":  29,
+                                            "look":  9,
+                                            "think":  161,
+                                            "say":  1
+                                        },
+                       "protocolCounts":  {
+                                              "tool_calls":  222,
+                                              "none":  161
+                                          },
+                       "invalidCount":  161,
+                       "compressions":  25,
+                       "looks":  9,
+                       "lookImages":  9,
+                       "lookImageBytes":  315457,
+                       "elapsedMs":  7390330
+                   },
+                   {
+                       "name":  "deepseek-v4.1",
+                       "model":  "deepseek-v4.1-flash",
+                       "stepsDone":  1012,
+                       "stepsPlanned":  null,
+                       "stopReason":  "deadline",
+                       "tokenExhausted":  false,
+                       "calls":  1017,
+                       "promptTokens":  12559581,
+                       "completionTokens":  484410,
+                       "totalTokens":  13043991,
+                       "tokenBudget":  20000000,
+                       "costUsd":  0.64679879,
+                       "actionCounts":  {
+                                            "shell":  1792,
+                                            "think":  3,
+                                            "read":  24,
+                                            "write":  26,
+                                            "look":  61
+                                        },
+                       "protocolCounts":  {
+                                              "tool_calls":  1009,
+                                              "none":  3
+                                          },
+                       "invalidCount":  3,
+                       "compressions":  126,
+                       "looks":  61,
+                       "lookImages":  61,
+                       "lookImageBytes":  2576750,
+                       "elapsedMs":  7199147
+                   },
+                   {
+                       "name":  "glm-5.3",
+                       "model":  "glm-5.3-flash",
+                       "stepsDone":  1228,
+                       "stepsPlanned":  null,
+                       "stopReason":  "token_budget",
+                       "tokenExhausted":  true,
+                       "calls":  1804,
+                       "promptTokens":  19798126,
+                       "completionTokens":  203785,
+                       "totalTokens":  20001911,
+                       "tokenBudget":  20000000,
+                       "costUsd":  0.8782034,
+                       "actionCounts":  {
+                                            "shell":  795,
+                                            "write":  26,
+                                            "read":  10,
+                                            "look":  29,
+                                            "say":  6,
+                                            "think":  374
+                                        },
+                       "protocolCounts":  {
+                                              "tool_calls":  856,
+                                              "none":  372
+                                          },
+                       "invalidCount":  372,
+                       "compressions":  34,
+                       "looks":  29,
+                       "lookImages":  29,
+                       "lookImageBytes":  793079,
+                       "elapsedMs":  6292680
+                   },
+                   {
+                       "name":  "qwen3.8",
+                       "model":  "qwen3.8-flash",
+                       "stepsDone":  726,
+                       "stepsPlanned":  null,
+                       "stopReason":  "deadline",
+                       "tokenExhausted":  false,
+                       "calls":  775,
+                       "promptTokens":  9840330,
+                       "completionTokens":  410964,
+                       "totalTokens":  10251294,
+                       "tokenBudget":  20000000,
+                       "costUsd":  0.51977862,
+                       "actionCounts":  {
+                                            "shell":  788,
+                                            "write":  23,
+                                            "think":  16,
+                                            "read":  18,
+                                            "look":  11
+                                        },
+                       "protocolCounts":  {
+                                              "tool_calls":  715,
+                                              "none":  11
+                                          },
+                       "invalidCount":  11,
+                       "compressions":  45,
+                       "looks":  11,
+                       "lookImages":  10,
+                       "lookImageBytes":  653265,
+                       "elapsedMs":  7205061
+                   },
+                   {
+                       "name":  "minimax-m3.1",
+                       "model":  "minimax-m3.1-flash",
+                       "stepsDone":  885,
+                       "stepsPlanned":  null,
+                       "stopReason":  "deadline",
+                       "tokenExhausted":  false,
+                       "calls":  1130,
+                       "promptTokens":  13983759,
+                       "completionTokens":  452752,
+                       "totalTokens":  14436511,
+                       "tokenBudget":  20000000,
+                       "costUsd":  0.76479967,
+                       "actionCounts":  {
+                                            "shell":  1430,
+                                            "write":  10,
+                                            "read":  99,
+                                            "look":  14,
+                                            "think":  51
+                                        },
+                       "protocolCounts":  {
+                                              "tool_calls":  829,
+                                              "none":  51,
+                                              "dsml":  5
+                                          },
+                       "invalidCount":  51,
+                       "compressions":  113,
+                       "looks":  14,
+                       "lookImages":  14,
+                       "lookImageBytes":  519775,
+                       "elapsedMs":  7199748
+                   },
+                   {
+                       "name":  "claude-haiku-5-5",
+                       "model":  "claude-haiku-5-5",
+                       "stepsDone":  1207,
+                       "stepsPlanned":  null,
+                       "stopReason":  "deadline",
+                       "tokenExhausted":  false,
+                       "calls":  1250,
+                       "promptTokens":  19176112,
+                       "completionTokens":  675656,
+                       "totalTokens":  19851768,
+                       "tokenBudget":  20000000,
+                       "costUsd":  0.66770564,
+                       "actionCounts":  {
+                                            "shell":  1069,
+                                            "think":  28,
+                                            "write":  68,
+                                            "say":  51,
+                                            "look":  83,
+                                            "read":  9
+                                        },
+                       "protocolCounts":  {
+                                              "tool_calls":  1201,
+                                              "none":  6
+                                          },
+                       "invalidCount":  6,
+                       "compressions":  50,
+                       "looks":  83,
+                       "lookImages":  83,
+                       "lookImageBytes":  2220686,
+                       "elapsedMs":  7219780
+                   }
+               ],
+    "world":  {
+                  "usedBytes":  3125248,
+                  "limitBytes":  1073741824,
+                  "remainingBytes":  1070616576,
+                  "percent":  0.2911
+              },
+    "worldSnapshot":  {
+                          "reason":  "deadline",
+                          "path":  "runner-v2/out/run-20261128-192823/world-snapshot.tgz",
+                          "bytes":  373653,
+                          "files":  310,
+                          "filesLocal":  310,
+                          "sha256":  "1c2967d08e6f534f563d44120b206e5cef8752e6839be09218089c8504bd3558",
+                          "tarSha256":  "1c2967d08e6f534f563d44120b206e5cef8752e6839be09218089c8504bd3558",
+                          "verified":  true,
+                          "errors":  [
+
+                                     ],
+                          "elapsedMs":  393,
+                          "bytesLocal":  373653
+                      },
+    "agentState":  {
+                       "path":  "runner-v2/out/run-20261128-192823/agent-state.json.gz",
+                       "bytes":  504435,
+                       "agents":  6,
+                       "messagesTotal":  384,
+                       "vision":  true,
+                       "imagesTrimmed":  0,
+                       "imageParts":  6,
+                       "ok":  true
+                   },
+    "network":  null,
+    "newFiles":  null
+}

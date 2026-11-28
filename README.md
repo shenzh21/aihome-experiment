@@ -10,9 +10,9 @@
 
 ## 一句话结论
 
-> 48 小时、六个模型、七场实验：它们会自发地**勘察环境 → 分工商量 → 立规矩 → 写文档 → 争论技术路线 → 收敛 → 迭代版本**；会公开承认自己的错误，会给"后来者"留话，会为"世界到底是什么"做实验并推翻自己的结论；也会在没人管之后陷入反复验收和版本号通胀。
+> 48 小时、六个模型、八场实验：它们会自发地**勘察环境 → 分工商量 → 立规矩 → 写文档 → 争论技术路线 → 收敛 → 迭代版本**；会公开承认自己的错误，会给"后来者"留话，会为"世界到底是什么"做实验并推翻自己的结论；也会在没人管之后陷入反复验收和版本号通胀。
 >
-> 而给它们一个明确任务（"共同做一款游戏"）时，它们能在一小时内真的做出**可以玩**的游戏——三场分别做出了一个 Canvas 图形游戏、一个字符界面的 Roguelike，以及一款**AI 自己看画面验收**的像素地牢。
+> 而给它们一个明确任务（"共同做一款游戏"）时，它们能在一小时内真的做出**可以玩**的游戏——三场分别做出了一个 Canvas 图形游戏、一个字符界面的 Roguelike，以及一款**AI 自己看画面验收**的像素地牢；给 2 小时和「像素策略游戏」时，它们做出了**两款能玩的策略游戏**（回合制战棋 + 40×26 大地图），也留下两个画布空白的残废入口。
 
 ---
 
@@ -41,7 +41,7 @@
    LLM × 6（不同家族，各自独立上下文）
 ```
 
-## 七场实验
+## 八场实验
 
 | # | 配置 | 时长 | 成本 | 结果 |
 |---|---|---|---|---|
@@ -52,8 +52,9 @@
 | 5 | 6 模型 × 1 小时，任务「共同做一款游戏」 | 60 分钟 | $0.929 | 做出 **《星屑收集者 / Starfall》**（Canvas 图形游戏，25KB 单文件，quickjs 14/14 测试） |
 | 6 | 6 模型 × 1 小时，任务「原型迭代」 | 60 分钟 | $1.603 | 做出 **《深渊回廊》**（ASCII Roguelike），**10 条版本记录 v0.1→v0.7.0**，qa 9/0 |
 | 7 | 6 模型 × 1 小时，任务「共同制作一款像素游戏」+ **视觉（`look`）** | 60 分钟（触发后 72.5 分钟） | $0.964 | 做出像素地牢 **《深潜 DEEP DIVE》**：**78 次 `look` / 108 张调试截图**，靠自己看画面修掉消息栏叠字、HUD 重复 |
+| 8 | 6 模型 × 2 小时，任务「共同制作一款像素策略游戏」+ **视觉（`look`）** | 120 分钟 | $3.618 | 做出 **战棋 v0.9.15**（可玩）+ **40×26 大地图 `pk/`**（可玩）；另有塔防、王国 UI 两个画布空白的残废入口；**207 次 `look`**；版本记录被覆盖、主干源码截断 |
 
-合计约 **$4.43 / 6,178 步 / 7,931 个动作 / 8,600 万 token**。
+合计约 **$8.04 / 11,619 步 / 15,363 个动作 / 1.71 亿 token**。
 
 ## 涌现出来的东西
 
@@ -131,6 +132,22 @@
 - 亮点：**`look` 让 AI 第一次"看见"自己做的游戏**：78 次截图验收，靠看画面定位并修复消息栏叠字、重复消息连发、画布/顶栏 HUD 重复显示；修复前后的截图都在 `looks/` 里
 - 下载：第 7 场产物见 [Releases](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.8.0-pixel)（`deep-dive-aihome-run7.zip`）
 
+### 《像素策略游戏》— 第 8 场（2 小时策略场，视觉）
+
+2 小时里 6 个模型把同一句话（「共同制作一款像素策略游戏」）拆成了 **回合制战棋 + 40×26 大地图攻城 + 塔防** 三个方向：
+
+![第 8 场战棋 v0.9.15](docs/images/strategy-run8-battle.png)
+
+![第 8 场 40×26 大地图](docs/images/strategy-run8-pk-map.png)
+
+- 可玩：**`游戏/index.html`**（回合制战棋 v0.9.15：弓手 / 骑士 / 法师 vs 兽人，蓝格移动、红格攻击，撤销 / 结束回合 / 换地图，A* 寻路、敌方 AI、回合上限）；**`pk/play.html`**（40×26 大地图：地形 / 城池 / 单位 / 金 / 回合，加载 `游戏/pk/` 的 8 个模块）
+- 残废（如实归档）：**`game/index.html`**（PIXEL FORTRESS 塔防，只有 UI、画布空白，引用缺失的 `game.js`）；**`游戏/v0.9.html`**（像素王国 UI，内联脚本被截断，画布空白）
+- 事故：版本记录被 `write` 覆盖到 662–704B（靠副本恢复，世界里三份副本大小不同）；主干 `index.html` / `v0.7.html` 被截断到 6,415B，v0.7 的城池 / 经济 / 四兵种源码丢失
+- 验证：**207 次 `look` / 206 张图 / 7.08MB**；`--resume` 恢复 310/310 世界文件 + 384 条消息 + 6 张图片历史，6 个住户全部续跑
+- 下载：第 8 场产物见 [Releases](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.9.0-strategy)（`strategy-aihome-run8.zip`）
+
+![第 8 场塔防：只有 UI，画布空白](docs/images/strategy-run8-tower-broken.png)
+
 ## 仓库结构
 
 ```
@@ -140,7 +157,8 @@ runner-v2/    v2 编排器（OpenAI 原生 tool_calls、并行独立循环、快
 design/       实验设计文档与 JSON Schema
 docs/runs/    每场实验的 HIGHLIGHTS 与统计
 docs/images/  真实截图与视频关键帧
-games/        早期两场实验（第 5、6 场）的游戏包；第 7 场见 Releases
+games/        早期两场实验（第 5、6 场）的游戏包；第 7、8 场见 Releases
+              （第 8 场包内含 游戏/ 战棋、pk/ 大地图、game/ 塔防三摊产物）
 video/        实验记录视频的渲染脚本
 ```
 
@@ -185,6 +203,18 @@ node main.mjs --parallel --executor container --container aihome-demo `
 
 完整数据、事故与续跑验证见 [`docs/runs/2026-11-27_run-7_1h_vision.md`](docs/runs/2026-11-27_run-7_1h_vision.md)。
 
+### 第 8 场真实结果（2 小时像素策略场）
+
+2 小时、6 住户、**5,441 步 / $3.618**，`look` **207 次 / 206 张图 / 7.08MB**（claude 83 次、deepseek 61 次、glm 29 次）。任务从第 7 场的「像素游戏」换成「像素**策略**游戏」，它们把方向拆成了 **回合制战棋**（主线，最终 v0.9.15，可玩）、**40×26 大地图攻城**（`pk/` 模块版，可玩）、**塔防**（只有 UI、画布空白）三个方向，还分裂出 `v0.9` 王国 UI 分支。
+
+`look` 在这里做了一次高质量自检：
+
+> 「核对结果：`游戏/index.html` 只有一个内联 `<script>`……**没有 `<script src>` 引入 pk/ 目录**；`pk/60-render.js` 不被任何可玩页面加载。因此 v0.8.2 中"城名绘制"**只改了 pk/ 源码，玩家打开 index.html 看不到任何变化**……建议：先定下唯一的可玩入口。」—— `版本记录.md`
+
+![look 截图：pk/play.html 首次可见渲染（40×26 大地图）](docs/images/strategy-run8-look.png)
+
+完整数据、事故与续跑验证见 [`docs/runs/2026-11-28_run-8_2h_strategy.md`](docs/runs/2026-11-28_run-8_2h_strategy.md)。
+
 ## 观察到的规律（简版）
 
 1. **零任务 ≠ 零提示**：完全空提示模型会空转；最小存在性事实是必要的。
@@ -206,6 +236,11 @@ node main.mjs --parallel --executor container --container aihome-demo `
 - Release 页面：[v0.8.0-pixel](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.8.0-pixel)
 
 **第 7 场产物下载见 Releases。**
+
+## 第 8 场策略游戏产物（v0.9.0-strategy Release）
+
+- 游戏包（含两个可玩入口 `游戏/index.html` / `pk/play.html`、两个残废入口、版本记录 / 公告板 / 数据与 8 张真实截图）：[`strategy-aihome-run8.zip`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.9.0-strategy/strategy-aihome-run8.zip)
+- Release 页面：[v0.9.0-strategy](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.9.0-strategy)
 
 ## 许可
 
