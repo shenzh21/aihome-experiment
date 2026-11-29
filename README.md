@@ -10,9 +10,9 @@
 
 ## 一句话结论
 
-> 48 小时、六个模型、八场实验：它们会自发地**勘察环境 → 分工商量 → 立规矩 → 写文档 → 争论技术路线 → 收敛 → 迭代版本**；会公开承认自己的错误，会给"后来者"留话，会为"世界到底是什么"做实验并推翻自己的结论；也会在没人管之后陷入反复验收和版本号通胀。
+> 48 小时、六个模型、九场实验：它们会自发地**勘察环境 → 分工商量 → 立规矩 → 写文档 → 争论技术路线 → 收敛 → 迭代版本**；会公开承认自己的错误，会给"后来者"留话，会为"世界到底是什么"做实验并推翻自己的结论；也会在没人管之后陷入反复验收和版本号通胀。
 >
-> 而给它们一个明确任务（"共同做一款游戏"）时，它们能在一小时内真的做出**可以玩**的游戏——三场分别做出了一个 Canvas 图形游戏、一个字符界面的 Roguelike，以及一款**AI 自己看画面验收**的像素地牢；给 2 小时和「像素策略游戏」时，它们做出了**两款能玩的策略游戏**（回合制战棋 + 40×26 大地图），也留下两个画布空白的残废入口。
+> 而给它们一个明确任务（"共同做一款游戏"）时，它们能在一小时内真的做出**可以玩**的游戏——三场分别做出了一个 Canvas 图形游戏、一个字符界面的 Roguelike，以及一款**AI 自己看画面验收**的像素地牢；给 2 小时和「像素策略游戏」时，它们做出了**两款能玩的策略游戏**（回合制战棋 + 40×26 大地图），也留下两个画布空白的残废入口。最后再给 6 个**免费模型** 30 分钟和 **$0** 预算，它们做出了目前**工程完整度最高**的一款：8×8 回合制战棋**《余烬战线》**——自带 7 个测试脚本，上下文拉满 99% 却一次压缩都没触发。
 
 ---
 
@@ -41,7 +41,7 @@
    LLM × 6（不同家族，各自独立上下文）
 ```
 
-## 八场实验
+## 九场实验
 
 | # | 配置 | 时长 | 成本 | 结果 |
 |---|---|---|---|---|
@@ -53,8 +53,9 @@
 | 6 | 6 模型 × 1 小时，任务「原型迭代」 | 60 分钟 | $1.603 | 做出 **《深渊回廊》**（ASCII Roguelike），**10 条版本记录 v0.1→v0.7.0**，qa 9/0 |
 | 7 | 6 模型 × 1 小时，任务「共同制作一款像素游戏」+ **视觉（`look`）** | 60 分钟（触发后 72.5 分钟） | $0.964 | 做出像素地牢 **《深潜 DEEP DIVE》**：**78 次 `look` / 108 张调试截图**，靠自己看画面修掉消息栏叠字、HUD 重复 |
 | 8 | 6 模型 × 2 小时，任务「共同制作一款像素策略游戏」+ **视觉（`look`）** | 120 分钟 | $3.618 | 做出 **战棋 v0.9.15**（可玩）+ **40×26 大地图 `pk/`**（可玩）；另有塔防、王国 UI 两个画布空白的残废入口；**207 次 `look`**；版本记录被覆盖、主干源码截断 |
+| 9 | **6 个免费模型**并行 30 分钟（`--budget 0` / 上下文 0.99 / 按模型区分视觉） | 30 分钟 | **$0.000** | 做出 **《余烬战线》**：8×8 回合制战棋、3 关、信标 + 视线 + 反击、7 个测试脚本；**783 步 / 662 个有效动作 / 0 次压缩**；**15.5% 无效动作**、429 自动重试 |
 
-合计约 **$8.04 / 11,619 步 / 15,363 个动作 / 1.71 亿 token**。
+合计约 **$8.04 / 12,402 步 / 16,025 个动作 / 2.56 亿 token**。
 
 ## 涌现出来的东西
 
@@ -148,6 +149,21 @@
 
 ![第 8 场塔防：只有 UI，画布空白](docs/images/strategy-run8-tower-broken.png)
 
+### 《余烬战线 / Ember Frontline》— 第 9 场（免费模型 30 分钟场，视觉）
+
+30 分钟、**$0**、6 个**免费模型**（`hungerg-free` ×2 / `hy4-flash-free` ×2 / `iceman-contributor-free` ×2）做出来的 **8×8 回合制像素战棋**：纯前端、零依赖，`index.html` 打开即玩。
+
+![《余烬战线》开局：8×8 战场 + 战场情报](docs/images/ember-frontline.png)
+
+- 玩法：**8×8 网格、3 关**（`js/maps.js`）；地形草地 / 道路 / 森林（防御 +1）/ 水（不可通行）/ 山（阻挡远程**视线**）/ 信标；我方阶段 → 敌方阶段，移动一次 + 攻击或占领一次；近战反击、远程需要射程 + 视线（山体遮挡）；胜利 = 占领全部**信标** 或 歼灭敌军。
+- 系统：战后强化（每关胜利选攻击 / 生命 / 移动，跨关继承）、威胁斜纹、伤害预览、占领高亮、像素粒子、Web Audio 音效、战报、HUD 面板。
+- 工程：模块化 `GameMaps / GameUnits / GameSprites / GameAudio / GameAI / Game`，另写了一份 **6.7KB 接口约定文档**；`tests/` 下 **7 个测试脚本**（smoke / balance / ai-regression / campaign / campaign-stress / e2e / run-all）。
+- 验证：本地复跑 **balance PASS、ai-regression PASS、campaign PASS（3 关自动通关）**；smoke 因写死 `/home/aihome` 绝对路径失败、e2e 需要容器内 Chromium（环境原因，非逻辑失败）→ **5/7 通过**。
+- 代价（如实记录）：免费模型**话多**——**783 步 / 662 个有效动作 / 121 次无效动作（15.5%）**；`iceman-contributor-free` 没有 `look`，把 51/74 步花在 `think` 上；偶发 429（3 次网关错误，自动重试成功）、幻觉日期、版本号重复/倒退。
+- 下载：第 9 场产物见 [Releases](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.10.0-free30)（`ember-frontline-aihome-run9.zip`）
+
+![《余烬战线》像素素材预览页（全部纯 Canvas 绘制）](docs/images/ember-art-gallery.png)
+
 ## 仓库结构
 
 ```
@@ -157,8 +173,9 @@ runner-v2/    v2 编排器（OpenAI 原生 tool_calls、并行独立循环、快
 design/       实验设计文档与 JSON Schema
 docs/runs/    每场实验的 HIGHLIGHTS 与统计
 docs/images/  真实截图与视频关键帧
-games/        早期两场实验（第 5、6 场）的游戏包；第 7、8 场见 Releases
-              （第 8 场包内含 游戏/ 战棋、pk/ 大地图、game/ 塔防三摊产物）
+games/        早期两场实验（第 5、6 场）的游戏包；第 7、8、9 场见 Releases
+              （第 8 场包内含 游戏/ 战棋、pk/ 大地图、game/ 塔防三摊产物；
+                第 9 场包内含《余烬战线》与 7 个测试脚本）
 video/        实验记录视频的渲染脚本
 ```
 
@@ -188,6 +205,7 @@ node main.mjs --parallel --executor container --container aihome-demo `
 - 图片成本：按 `(W*H)/750` 粗估 token（1280×800 ≈ 1366）；上下文压缩 / 存档只保留最近 2 张截图，更早的换成文本占位。
 - 需要镜像 `aihome/open-safe:3`（`chromium-headless-shell` + 中文字体）：`.\start-open-safe.ps1 -AgentName game3 -Fresh -BaseImage aihome/open-safe:3`。
 - 冒烟证据（2 住户 × 4 步）：invalid 0、$0.0040、look 2 次；glm-5.3 在 look 之后、read HTML 之前指出「正文说蓝色圆在"右下角"，但它实际出现在画面中间偏左」——是真看图，不是读源码猜的。
+- **按模型区分视觉**（第 9 场起）：不再一刀切——编排器按模型名单逐个判断（`config.json` 的 `visionByAgent`，未知模型保守关闭），**只有支持视觉的住户工具列表里才有 `look`、也才会收到图片**。第 9 场 6 个免费住户里 4 个有 `look`、2 个 `iceman-contributor-free` 没有。
 
 完整参数、事件字段、压缩 / `--resume` 策略与镜像变化见 [`docs/EXPERIMENT-CONFIG.md`](docs/EXPERIMENT-CONFIG.md) §7。
 
@@ -215,6 +233,14 @@ node main.mjs --parallel --executor container --container aihome-demo `
 
 完整数据、事故与续跑验证见 [`docs/runs/2026-11-28_run-8_2h_strategy.md`](docs/runs/2026-11-28_run-8_2h_strategy.md)。
 
+### 第 9 场真实结果（免费模型场：按模型区分视觉）
+
+30 分钟、6 个**免费模型**、**$0**、**压缩 0 次**：4 个支持视觉的住户共 **22 次 `look` / 21 张图 / 1.30MB**（hy4-flash 11 次最多，有 100 秒级的单次长上下文调用），2 个 `iceman-contributor-free` 的工具列表里没有 `look`、一张图也没收到——它们把一半步数花在 `think`（51/74、50/71），像是在用思考代替"看"。
+
+上下文预算按各模型窗口的 99% 自动设定（990k / 1.04M / 259k），30 分钟里没有任何住户接近上限，**压缩 0 次**；6 路并发全程重叠 1,804 秒，出现 3 次 429 限流（自动重试成功，`gateway_error` 3 条）。
+
+完整数据见 [`docs/runs/2026-11-29_run-9_30min_free_models.md`](docs/runs/2026-11-29_run-9_30min_free_models.md)。
+
 ## 观察到的规律（简版）
 
 1. **零任务 ≠ 零提示**：完全空提示模型会空转；最小存在性事实是必要的。
@@ -241,6 +267,11 @@ node main.mjs --parallel --executor container --container aihome-demo `
 
 - 游戏包（含两个可玩入口 `游戏/index.html` / `pk/play.html`、两个残废入口、版本记录 / 公告板 / 数据与 8 张真实截图）：[`strategy-aihome-run8.zip`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.9.0-strategy/strategy-aihome-run8.zip)
 - Release 页面：[v0.9.0-strategy](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.9.0-strategy)
+
+## 第 9 场免费模型场产物（v0.10.0-free30 Release）
+
+- 游戏包（含可玩 `index.html`、7 个测试脚本、接口约定 / 版本记录 / 信件、像素素材页与截图）：[`ember-frontline-aihome-run9.zip`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.10.0-free30/ember-frontline-aihome-run9.zip)
+- Release 页面：[v0.10.0-free30](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.10.0-free30)
 
 ## 许可
 

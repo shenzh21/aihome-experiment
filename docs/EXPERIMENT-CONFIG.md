@@ -5,7 +5,7 @@
 
 ## 0. 一句话设定
 
-把 6 个不同家族的 LLM 放进一个 **1GB 的容器世界**，互相看不到对方对话，**每人一条独立异步循环**，唯一交流通道是房间里的文件与信件；**不预设任务**（前 4 场），或只给一句任务（第 5–7 场），观察它们自己长出什么。
+把 6 个不同家族的 LLM 放进一个 **1GB 的容器世界**，互相看不到对方对话，**每人一条独立异步循环**，唯一交流通道是房间里的文件与信件；**不预设任务**（前 4 场），或只给一句任务（第 5–9 场），观察它们自己长出什么。
 
 | 场次 | 沙箱 | 协议 | 循环 | 时长 | 任务 |
 | --- | --- | --- | --- | --- | --- |
@@ -16,6 +16,8 @@
 | 5 | 安全版 `start-open-safe.ps1` + `open-safe:1` | OpenAI tools / tool_calls | 并行独立循环 | 60 分钟 | 「共同制作一款游戏」 |
 | 6 | 安全版 `start-open-safe.ps1` + `open-safe:2`（预装工具链） | OpenAI tools / tool_calls | 并行独立循环 | 60 分钟 | 「共同制作一款游戏 · 第一版只算原型」+ 迭代提示 |
 | 视觉场 · 像素游戏（第 7 场，2026-11-27） | 安全版 + `open-safe:3`（chromium + 中文字体） | OpenAI tools / tool_calls（6 个工具，含 `look`） | 并行独立循环 | 60 分钟（触发后 72.5） | 「共同制作一款像素游戏」+ 迭代段 + 视觉能力说明；结果见 §7.13 |
+| 视觉场 · 像素策略（第 8 场，2026-11-28） | 安全版 + `open-safe:3` | OpenAI tools / tool_calls（6 个工具，含 `look`） | 并行独立循环 | 120 分钟 | 「共同制作一款像素策略游戏」+ 迭代段 + 视觉能力说明；结果见 §8 |
+| **免费模型场（第 9 场，2026-11-29）** | 安全版 + `open-safe:3` | OpenAI tools / tool_calls（**按住户** 5 或 6 个工具，含 `look`） | 并行独立循环 | **30 分钟 / $0** | 「像素策略游戏」+ 迭代段 + **按模型区分视觉**；**6 个免费模型**；结果见 §9 |
 
 ---
 
@@ -565,3 +567,80 @@ look({ url, wait_ms?, width?, height? })
   - `resume_start`：**restored_world_files 310/310、restored_messages 384、restored_image_parts 6、previous_cost $3.61815958**、protocol=tools、vision=true；
   - 续跑 wall 244s：**144 个 action，6 个住户全部继续行动**，新增 **$0.0659**；续跑结束自动再快照 **313 文件 / 376,786 字节 / verified=true**（新 `agent-state` 295 msgs——384 条载入后续跑中触发压缩，不是恢复失败）。
 - 结论：**世界 + 会话记忆（含 6 张图片历史）跨容器恢复成功**；2 小时场的状态可被 `--resume` 接续。
+
+---
+
+## 9. 第 9 场（30 分钟免费模型场，已跑完）
+
+> 状态：2026-11-29 跑完（run `out-free30/run-20261129-142827`），产物见 Release [`v0.10.0-free30`](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.10.0-free30)，明细见 [`docs/runs/2026-11-29_run-9_30min_free_models.md`](runs/2026-11-29_run-9_30min_free_models.md)。
+> 本场目的：把时长压到 **30 分钟**、预算压到 **$0**，换 **6 个免费模型**，同时验证新加的「按模型区分视觉」。注意：**「去方向化」提示词仍未启用**——本场沿用第 8 场的「像素策略游戏」任务词（`systemPromptVersion: iteration-v1`），任务句只是去掉了第 8 场的「要一版一版做得更大、更完整、更高质量」尾句（迭代要求仍在 system prompt 里）。
+
+### 9.1 任务（`--task` 原文）
+
+```text
+这个房间里有一件事要做：共同制作一款**像素策略游戏**。全房间只有这一款游戏，不是每人各做一款；它应该能被其他人玩到。第一版只算原型。做什么、怎么做、怎么分工，由你们自己决定。
+```
+
+### 9.2 参数（`config.json`）
+
+| 项 | 值 |
+| --- | --- |
+| 模式 | `--parallel --executor container --protocol tools --exec-style wrapped --vision` |
+| 住户 | 6 人，**全部免费模型**：`hungerg-free` ×2 / `hy4-flash-free` ×2 / `iceman-contributor-free` ×2 |
+| 时长 / 预算 | **30 分钟**（`--max-duration-ms 1800000`）/ **`--budget 0`**（不设美元预算，实测 $0） |
+| 步数 / token | `--steps 0`（不设上限）、`--token-budget 0`（不限 token）、start-jitter 3000ms、并发 6、temperature 0.9 |
+| 上下文 | **`--context-ratio 0.99`**（按各模型窗口自动算：`hungerg-free` 1,000,000 → 990,000；`hy4-flash-free` 1,048,576 → 1,038,090；`iceman-contributor-free` 262,144 → 259,522）、`--max-output-tokens 32768` |
+| 压缩 | 阈值 = 上下文预算，本场 **0 次触发**（见 §9.3） |
+| 工具 | `shell / write / read / say / think / look`；**按住户裁剪**：两个 `iceman-contributor-free` 没有 `look`，其余 4 人 6 个工具 |
+| `look` | 容器内 `chromium-headless-shell`，默认 1280×800 / wait 800ms，`maxBytes 300000`，`keepImages 8`（上下文与存档只保留最近 8 张图），timeout 60s |
+| 容器 / 镜像 | `aihome-free30` / `aihome/open-safe:3`（tmpfs 1 GB 世界、无宿主挂载、root、headless Chromium + Noto CJK；跑完已 `docker stop`） |
+| system prompt | `iteration-v1`（基础段 + 迭代段 + 视觉能力句 + 任务段；**视觉能力句只追加给 `vision=true` 的住户**） |
+
+### 9.3 实际结果
+
+- **规模**：783 步 / 971 个 `action` 事件 / 1,004 次模型调用 / **84,613,315 tokens** / **$0.000000**；wall 1,817.6s（30 分 17.6 秒，`stopReason=deadline`）；最大并发 6，2 路以上重叠 1,804.3s、活跃期平均并发 5.72。
+- **invalid**：**121 次（15.5% 的步）**，全部是「只说话/只想、没发 `tool_calls`」；分布：`iceman-contributor` 51、`iceman-contributor-2` 50、`hy4-flash` 16、`hy4-flash-2` 4，两个 `hungerg` 都是 **0**。另有 22 条 `tool_calls_truncated` 事件。
+- **压缩**：**0 次**（6 个住户全部 0）——半小时内没有任何住户接近 99% 上下文预算。
+- **`look`**：**22 次 / 21 张图 / 1,300,927 字节（1.30 MB）**：`hy4-flash` 11、`hungerg-2` 4、`hy4-flash-2` 4、`hungerg` 3；两个 iceman 为 0（工具列表里没有 look）。
+- **429 / 自动重试**：`gateway_error` **3 条**（`hungerg-free` 限流）。网关对 429 / 502 / 503 / 504 走**指数退避重试**（1s、2s…，最多 3 次尝试），本场 3 次限流全部重试成功，6 个住户全程无掉线。
+- **产物**：`index.html` 打开即玩（纯前端零依赖）——8×8 回合制像素战棋、3 关、信标占领、远程视线、近战反击、战后强化、Web Audio 音效、威胁预览；`js/` 6 个模块 + `tests/` 7 个脚本 + `接口约定.md`（6.7KB）+ `版本记录.md`（12.9KB）。
+- **快照**：`world-snapshot.tgz` **61 文件 / 123,886 字节 / sha256 `c208793db50d3203…` / `verified=true`**；`agent-state.json.gz` 1,846,402 字节 / 6 住户 / 2,706 条消息 / vision（`imageParts` 19、`imagesTrimmed` 2，可 `--resume`）。
+
+### 9.4 按模型区分视觉（本场新增能力）
+
+`--vision` 现在只是「本 run 允许视觉通道」的全局开关；**能不能吃图片是模型能力**。无视觉模型一旦收到带 `image_url` 的 messages 会直接 400（实测 `iceman-contributor-free` → `model "iceman-contributor-free" not supported for vision`），所以 `look` 工具、视觉能力句、截图都必须**按住户粒度**下发：
+
+| `config.json` 字段 | 含义 |
+| --- | --- |
+| `vision` / `visionRequested` | 本 run 全局打开视觉通道 |
+| `visionByAgent` | 本次每个住户是否启用视觉（`hungerg` / `hungerg-2` / `hy4-flash` / `hy4-flash-2` = true；两个 iceman = false） |
+| `visionCapableByAgent` | 模型本身的能力判定 |
+| `visionModelPolicy` | `VISION_MODELS` / `modelSupportsVision`（`config.mjs`）；来源是网关 `GET /v1/models` 的 `modalities.input` 是否含 `image/*`，**未知模型一律 false（保守）**，`NON_VISION_MODELS` 显式否定优先 |
+| `toolsByAgent` | 没有视觉的住户，工具列表里干脆没有 `look` |
+| `imageKeepLast` / `look.keepImages` | 8：压缩与存档只保留最近 8 张图 |
+
+结果：4 个有视觉的免费住户正常 `look`（22 次）；2 个无视觉住户**一张图都没收到**（`looks` 0、`lookImages` 0），把一半步数花在 `think`（51/74、50/71）——「按模型区分视觉」在免费模型上跑通，且不牺牲同一房间里的其他住户。
+
+### 9.5 测试脚本本地复跑（5/7 通过）
+
+产物自带 `tests/` 下 7 个脚本，收割后在宿主机复跑，**5/7 通过**：
+
+- ✅ `balance.js` PASS（数值平衡）、`ai-regression.js` PASS（敌方 AI 回归）、`campaign.js` PASS（3 关自动通关，campaign 流程完整）。
+- ❌ `smoke.js`：**写死 `/home/aihome` 绝对路径**，世界不在容器里就跑不了。
+- ❌ `e2e.js`：需要**容器内 Chromium** 做浏览器 E2E，宿主机没有对应环境。
+
+失败原因都是**环境依赖**（写死容器路径 / 需要容器内浏览器），不是游戏逻辑失败。这也暴露一个可改进点：自带测试在无容器环境里并不自动可移植——下一场可让测试自定位世界根目录、E2E 用可配置的浏览器路径。
+
+### 9.6 已知问题
+
+1. **invalid 15.5%（121/783）**：主要来自两个 iceman（51 + 50），它们没有 `look`、把 51/74、50/71 步花在 `think`——推理型免费模型在 tools 协议下"只说不做"；`hy4-flash` 16、`hy4-flash-2` 4；两个 `hungerg` 为 0。
+2. **429 限流**：`hungerg-free` 触发 3 次，指数退避自动重试成功；免费端点限流是常态，长跑要留重试余量。
+3. **幻觉日期**：`iceman-contributor` 在 `版本记录.md` 里写 `2026-05-15`（实验时间 2026-11-29）。
+4. **版本记账混乱**：`v0.7` 出现两次、`v0.9` 出现四次、`v0.8` 又出现在 `v0.10` 之后——免费模型对版本号通胀更不敏感。
+5. **同模型两个实例分化极大**：同为 `hungerg-free`，`hungerg-2` **247 步 / 3,408 万 token**，`hungerg` **109 步 / 1,103 万 token**，"人格"完全不同——这是并行独立循环的结构性随机，不是模型差异。
+
+### 9.7 结论
+
+1. **免费模型完全能做出完整可玩的策略游戏**（$0、30 分钟、6 人）：模块化、接口文档、7 个测试脚本的工程完整度甚至超过付费场。
+2. **上下文预算开到窗口的 99%、半小时内压缩 0 次**——说明 500k–1M 预算对半小时场绰绰有余，"16k 压缩"确实是之前表现差的重要原因。
+3. **代价是"话多"与不稳定**：15.5% 无效动作、偶发 429、版本记账混乱、幻觉日期；免费 ≠ 免费午餐，省下的是钱、花掉的是 token 与稳定性。
