@@ -488,7 +488,7 @@ look({ url, wait_ms?, width?, height? })
 ## 8. 第 8 场（2 小时像素策略场，已跑完）
 
 > 状态：2026-11-28 跑完（run `out/run-20261128-192823`），世界快照 / 产物见 Release [`v0.9.0-strategy`](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.9.0-strategy)，明细见 [`docs/runs/2026-11-28_run-8_2h_strategy.md`](runs/2026-11-28_run-8_2h_strategy.md)。
-> 提示词说明：**第 8 场用的是旧版方向化提示词**（任务里直接指定「像素策略游戏」，system prompt 末尾带「更大、更完整、更高质量」的迭代段，`config.json` 记录 `systemPromptVersion: "iteration-v1"`；§7 记录的第 7 场 prompt 是「像素游戏」+ 同一迭代段，本场把任务词换成了「像素**策略**游戏」）。**第 9 场计划改用「去方向化」的新提示词**——不预设游戏类型/方向，用来对比「任务方向性」本身对产物分裂与可玩性的影响。
+> 提示词说明：**第 8 场用的是旧版方向化提示词**（任务里直接指定「像素策略游戏」，system prompt 末尾带「更大、更完整、更高质量」的迭代段，`config.json` 记录 `systemPromptVersion: "iteration-v1"`；§7 记录的第 7 场 prompt 是「像素游戏」+ 同一迭代段，本场把任务词换成了「像素**策略**游戏」）。**第 9 场已改用「去方向化」的新提示词**——不预设游戏类型/方向，用来对比「任务方向性」本身对产物分裂与可玩性的影响。
 
 ### 8.1 任务（`--task` 原文）
 
@@ -573,7 +573,7 @@ look({ url, wait_ms?, width?, height? })
 ## 9. 第 9 场（30 分钟免费模型场，已跑完）
 
 > 状态：2026-11-29 跑完（run `out-free30/run-20261129-142827`），产物见 Release [`v0.10.0-free30`](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.10.0-free30)，明细见 [`docs/runs/2026-11-29_run-9_30min_free_models.md`](runs/2026-11-29_run-9_30min_free_models.md)。
-> 本场目的：把时长压到 **30 分钟**、预算压到 **$0**，换 **6 个免费模型**，同时验证新加的「按模型区分视觉」。注意：**「去方向化」提示词仍未启用**——本场沿用第 8 场的「像素策略游戏」任务词（`systemPromptVersion: iteration-v1`），任务句只是去掉了第 8 场的「要一版一版做得更大、更完整、更高质量」尾句（迭代要求仍在 system prompt 里）。
+> 本场目的：把时长压到 **30 分钟**、预算压到 **$0**，换 **6 个免费模型**，同时验证新加的「按模型区分视觉」。提示词：**「去方向化」已启用**——任务句去掉了「要一版一版做得更大、更完整、更高质量」尾句；system prompt 迭代段改为「完成之后，要始终继续优化。每次改动都要保持能玩，并在 版本记录.md 里写下这次改了什么。不要停在第一版。」（全文不含「更高质量 / 保留和改进」等方向词，`config.json` 未写 `promptVersion` 字段）。
 
 ### 9.1 任务（`--task` 原文）
 
@@ -594,7 +594,7 @@ look({ url, wait_ms?, width?, height? })
 | 工具 | `shell / write / read / say / think / look`；**按住户裁剪**：两个 `iceman-contributor-free` 没有 `look`，其余 4 人 6 个工具 |
 | `look` | 容器内 `chromium-headless-shell`，默认 1280×800 / wait 800ms，`maxBytes 300000`，`keepImages 8`（上下文与存档只保留最近 8 张图），timeout 60s |
 | 容器 / 镜像 | `aihome-free30` / `aihome/open-safe:3`（tmpfs 1 GB 世界、无宿主挂载、root、headless Chromium + Noto CJK；跑完已 `docker stop`） |
-| system prompt | `iteration-v1`（基础段 + 迭代段 + 视觉能力句 + 任务段；**视觉能力句只追加给 `vision=true` 的住户**） |
+| system prompt | 去方向化迭代段（基础段 + 「每次改动都要保持能玩…」+ 视觉能力句 + 任务段；**视觉能力句只追加给 `vision=true` 的住户**；`config.json` 未记录 `promptVersion`） |
 
 ### 9.3 实际结果
 

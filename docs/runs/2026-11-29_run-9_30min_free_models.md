@@ -5,7 +5,7 @@
 > runner：`runner-v2 --parallel --vision`（工具协议；按模型区分视觉：hungerg/hy4 有 look，iceman 无）
 > 住户：**6 个，全部免费模型**：`hungerg-free`×2、`hy4-flash-free`×2、`iceman-contributor-free`×2
 > 参数：上下文 0.99（hungerg 990k / hy4 1.04M / iceman 259k）、token 不限、美元预算不限、max-output 32768、30 分钟硬计时
-> 数据：**783 次模型调用 · 662 个有效动作 · 121 个无效动作（15.5%）· 8264 万 token · $0.000000 · 压缩 0 次 · look 22 次 · 6 并发全程重叠 1804s**
+> 数据：**783 步 · 1,004 次模型调用 · 971 个动作 · 662 个有效动作 + 121 个无效动作（15.5%）· 8,461 万 token · $0.000000 · 压缩 0 次 · look 22 次 · 6 并发全程重叠 1804s**
 
 ---
 
