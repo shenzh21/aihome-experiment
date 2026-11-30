@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实验控制室 · control room v2</title>
+<style>
+  :root{
+    --bg:#070b11;
+    --bg2:#0a1019;
+    --panel:#0d1521;
+    --panel2:#0b121c;
+    --line:#1b2a3d;
+    --line2:#243750;
+    --text:#dce8f5;
+    --dim:#7d90a8;
+    --dim2:#55677c;
+    --accent:#38bdf8;
+    --accent2:#22d3ee;
+    --ok:#34d399;
+    --bad:#fb7185;
+    --warn:#fbbf24;
+    --violet:#a78bfa;
+    --mono:"Cascadia Mono","Consolas","SFMono-Regular",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:
+      radial-gradient(1200px 600px at 15% -10%,rgba(56,189,248,.10),transparent 60%),
+      radial-gradient(900px 500px at 100% 0%,rgba(167,139,250,.08),transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font:13px/1.45 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#203247;border-radius:6px;border:2px solid var(--panel)}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ---------------- header ---------------- */
+  header{padding:7px 16px 6px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(15,24,37,.92),rgba(10,16,25,.75));flex:0 0 auto}
+  .topline{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;letter-spacing:.4px}
+  .brand .logo{width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,var(--accent),var(--violet));box-shadow:0 0 18px rgba(56,189,248,.55)}
+  .badge{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.5px;border:1px solid var(--line2);color:var(--dim);background:rgba(255,255,255,.02)}
+  .badge .dot{width:7px;height:7px;border-radius:50%;background:var(--dim2)}
+  .badge.online{color:#a7f3d0;border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.08)}
+  .badge.online .dot{background:var(--ok);box-shadow:0 0 10px var(--ok);animation:pulse 1.8s infinite}
+  .badge.offline{color:#fecdd3;border-color:rgba(251,113,133,.45);background:rgba(251,113,133,.08)}
+  .badge.offline .dot{background:var(--bad)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .runmeta{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px;flex-wrap:wrap}
+  .runmeta b{color:var(--text);font-weight:600}
+  .runmeta .chip{padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.02);font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .runmeta .chip b{color:var(--accent2)}
+  .runmeta .chip b.dir{color:var(--violet)}
+  .sse{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);font-family:var(--mono)}
+  .sse .dot{width:7px;height:7px;border-radius:50%;background:var(--bad)}
+  .sse.ok .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+
+  .metrics{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;margin-top:6px}
+  .metric{background:rgba(255,255,255,.022);border:1px solid var(--line);border-radius:8px;padding:4px 9px;min-width:0}
+  .metric .k{font-size:9.5px;color:var(--dim2);letter-spacing:1px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .metric .v{font-size:14px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono)}
+  .metric .v.accent{color:var(--accent)}
+  .metric .v.ok{color:var(--ok)}
+  .metric .v.bad{color:var(--bad)}
+  .metric .v.warn{color:var(--warn)}
+  .metric .v.small{font-size:11px;font-weight:500;color:var(--dim)}
+
+  .agents{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;min-height:18px}
+  .agent{display:flex;align-items:center;gap:7px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:rgba(56,189,248,.04);font-size:11px;font-family:var(--mono);color:var(--dim);white-space:nowrap}
+  .agent b{color:var(--text);font-weight:600}
+  .agent .st{color:var(--accent2)}
+  .agent .inv{color:var(--bad)}
+  .agent.done{opacity:.6}
+
+  /* ---------------- layout ---------------- */
+  .main{flex:1;display:flex;padding:10px 16px;min-height:0;gap:0}
+  .panel{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  .panel-left{flex:0 0 auto;width:44%;min-width:240px;max-width:84%}
+  .panel-preview{flex:1 1 0;min-width:300px;margin-left:0}
+  .panel-hd{display:flex;align-items:center;gap:10px;padding:6px 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--dim);flex-wrap:wrap;flex:0 0 auto}
+  .panel-hd .title{color:var(--text);font-weight:650;letter-spacing:.3px;white-space:nowrap}
+  .panel-hd .hint{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--dim2);min-width:0;overflow:hidden}
+  .panel-hd .hint .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .panel-hd label{display:flex;align-items:center;gap:5px;cursor:pointer;user-select:none;white-space:nowrap}
+  input[type=checkbox]{accent-color:var(--accent);width:13px;height:13px;cursor:pointer}
+
+  /* draggable splitter */
+  .divider{flex:0 0 12px;margin:0 1px;cursor:col-resize;display:flex;align-items:center;justify-content:center;position:relative;touch-action:none;outline:none}
+  .divider::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:2px;transform:translateX(-50%);background:var(--line);border-radius:2px;transition:background .15s,box-shadow .15s}
+  .divider:hover::before,.divider:focus-visible::before,.divider.active::before{background:var(--accent);box-shadow:0 0 12px rgba(56,189,248,.65)}
+  .divider .grip{position:relative;width:8px;height:46px;border-radius:4px;background:repeating-linear-gradient(180deg,var(--line2) 0 3px,transparent 3px 7px);transition:background .15s}
+  .divider:hover .grip,.divider.active .grip{background:repeating-linear-gradient(180deg,var(--accent) 0 3px,transparent 3px 7px)}
+  body.resizing,body.resizing *{cursor:col-resize !important;user-select:none !important}
+  body.resizing iframe{pointer-events:none}
+  body.resizing .frame-stage,.divider{transition:none !important}
+
+  /* events */
+  .panel-left{container-type:inline-size}
+  .events{flex:1;overflow:auto;min-height:0}
+  .ev{display:grid;grid-template-columns:62px 92px 84px 34px minmax(0,1fr);gap:7px;align-items:start;padding:4px 12px;border-bottom:1px solid rgba(255,255,255,.035);font-family:var(--mono);font-size:11.5px;line-height:1.4}
+  @container (max-width:520px){
+    .ev{grid-template-columns:52px 78px 26px minmax(0,1fr);gap:6px;padding:4px 9px;font-size:11px}
+    .ev .ag{display:none}
+  }
+  @container (max-width:340px){
+    .ev{grid-template-columns:44px 66px 22px minmax(0,1fr);gap:5px;padding:4px 7px;font-size:10.5px}
+    .ev .s{-webkit-line-clamp:1}
+    .panel-hd .hint label{font-size:10px}
+  }
+  .ev:hover{background:rgba(56,189,248,.05)}
+  .ev .t{color:var(--dim2)}
+  .ev .a{color:var(--accent2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev .ag{color:var(--violet);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev .ok{text-align:center;font-weight:700}
+  .ev .ok.y{color:var(--ok)}
+  .ev .ok.n{color:var(--bad)}
+  .ev .ok.u{color:var(--dim2)}
+  .ev .s{color:var(--dim);word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .ev.bad .a{color:var(--bad)}
+  .ev.task .a{color:var(--warn)}
+  .ev.run .a{color:var(--ok)}
+  .empty{padding:24px;text-align:center;color:var(--dim2);font-size:12px}
+
+  /* preview */
+  .preview-wrap{flex:1;position:relative;min-height:0;background:#05080d;display:flex;overflow:hidden}
+  .frame-viewport{flex:1;position:relative;min-width:0;min-height:0;overflow:auto;background:#05080d}
+  .frame-stage{position:relative;overflow:hidden;width:100%;height:100%}
+  #frame{position:absolute;top:0;left:0;border:0;background:#0b0b0b;display:block;transform-origin:top left}
+  .overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;background:rgba(5,8,13,.72);color:var(--dim);font-size:13px;backdrop-filter:blur(2px);pointer-events:none;z-index:3}
+  .overlay.show{display:flex}
+  .overlay b{color:var(--text);font-size:15px}
+  .offline-chip{font-size:10px;color:#fecdd3;border:1px solid rgba(251,113,133,.5);background:rgba(251,113,133,.1);border-radius:5px;padding:1px 7px;white-space:nowrap}
+  .offline-chip[hidden]{display:none}
+  .frame-info{position:absolute;right:12px;bottom:6px;z-index:2;pointer-events:none;font:10px/1.5 var(--mono);color:#9fb3c8;background:rgba(6,11,18,.72);border:1px solid rgba(36,55,80,.7);border-radius:5px;padding:1px 7px;white-space:nowrap}
+  .pending-chip{position:absolute;top:8px;right:12px;z-index:2;pointer-events:none;display:none;align-items:center;gap:6px;font-size:11px;font-family:var(--mono);color:#fde68a;background:rgba(76,53,10,.92);border:1px solid rgba(251,191,36,.5);border-radius:6px;padding:3px 9px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pending-chip.show{display:block}
+  .pmsg{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2;pointer-events:none;font-size:11px;font-family:var(--mono);color:#a7f3d0;background:rgba(6,26,20,.92);border:1px solid rgba(52,211,153,.45);border-radius:6px;padding:3px 10px;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:none}
+  .pmsg.show{display:block}
+  .pmsg.bad{color:#fecdd3;background:rgba(48,10,18,.92);border-color:rgba(251,113,133,.5)}
+
+  .toolbar{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap;flex:0 0 auto}
+  .path{font-family:var(--mono);font-size:11px;color:var(--accent2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 110px;min-width:70px}
+  .path .label{color:var(--dim2);font-family:inherit}
+  .syncinfo{display:flex;align-items:center;gap:5px;font-size:10.5px;font-family:var(--mono);color:var(--dim2);white-space:nowrap}
+  .syncinfo b{color:var(--dim);font-weight:600}
+  .btn{appearance:none;border:1px solid var(--line2);background:rgba(56,189,248,.08);color:var(--text);padding:4px 10px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;transition:.15s;white-space:nowrap}
+  .btn:hover{border-color:var(--accent);background:rgba(56,189,248,.16)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.primary{background:linear-gradient(135deg,rgba(56,189,248,.9),rgba(34,211,238,.75));color:#031018;border-color:transparent}
+  .btn.primary:hover{filter:brightness(1.1)}
+  .btn.small{padding:2px 8px;font-size:11px}
+  .seg{display:flex;border:1px solid var(--line2);border-radius:7px;overflow:hidden;flex:0 0 auto}
+  .segbtn{appearance:none;border:0;background:transparent;color:var(--dim);padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:.15s}
+  .segbtn:hover{color:var(--text);background:rgba(56,189,248,.12)}
+  .segbtn.active{background:rgba(56,189,248,.22);color:#e0f7ff}
+  .segbtn + .segbtn{border-left:1px solid var(--line2)}
+  .zoombox{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--dim2);white-space:nowrap}
+  .zoombox select{background:#060b12;color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:3px 5px;font-size:11.5px;font-family:var(--mono);outline:none}
+  .pending{font-size:10.5px;font-family:var(--mono);color:var(--warn);white-space:nowrap}
+
+  /* 全屏 */
+  .panel-preview.fs{position:fixed;inset:0;z-index:300;border-radius:0;border:0;box-shadow:none}
+
+  /* ---------------- footer / task editor ---------------- */
+  footer{border-top:1px solid var(--line);background:linear-gradient(180deg,rgba(13,21,33,.96),rgba(8,13,20,.99));padding:6px 16px 8px;display:flex;flex-direction:column;gap:5px;flex:0 0 auto}
+  .task-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:24px}
+  .task-title{font-weight:650;color:var(--text);font-size:12px;letter-spacing:.3px}
+  .task-badge{font-size:10.5px;padding:1px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--dim);font-family:var(--mono);white-space:nowrap}
+  .task-badge.ok{color:#a7f3d0;border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.07)}
+  .task-badge.warn{color:#fde68a;border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.07)}
+  .task-meta{font-size:10.5px;color:var(--dim2);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .task-warn{font-size:11px;color:#fcd34d;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.32);padding:2px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .task-warn[hidden]{display:none}
+  .spacer{flex:1}
+  .task-status{font-size:11px;font-family:var(--mono);color:var(--dim);max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .task-status.ok{color:var(--ok)}
+  .task-status.bad{color:var(--bad)}
+  .task-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,340px);gap:10px;min-height:0}
+  .task-editor{display:flex;flex-direction:column;gap:4px;min-width:0}
+  #taskText{width:100%;height:100px;min-height:60px;max-height:34vh;resize:vertical;background:#060b12;border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:6px 10px;font:12px/1.55 var(--mono);outline:none;transition:.15s}
+  #taskText:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.1)}
+  #taskText::placeholder{color:var(--dim2)}
+  .task-foot{display:flex;gap:12px;flex-wrap:wrap;font:10.5px/1.4 var(--mono);color:var(--dim2);min-height:14px}
+  .task-foot b{color:var(--dim);font-weight:600}
+  .task-history{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);padding-left:10px}
+  .th-hd{font-size:11px;color:var(--dim);display:flex;gap:6px;align-items:center;padding-bottom:4px}
+  .th-hd .tip{color:var(--dim2);font-size:10px}
+  .hist{overflow:auto;max-height:100px;display:flex;flex-direction:column;gap:2px;min-height:0}
+  .hrow{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;padding:3px 5px;border:1px solid transparent;border-radius:5px;background:none;color:inherit;text-align:left;cursor:pointer;font:11px/1.4 var(--mono);width:100%}
+  .hrow:hover{border-color:var(--line2);background:rgba(56,189,248,.06)}
+  .hrow .ht{color:var(--dim2);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hrow .hx{color:var(--dim);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+  @media (max-width:1180px){
+    .metrics{grid-template-columns:repeat(5,minmax(0,1fr))}
+    .main{flex-direction:column;padding:8px 10px;gap:8px}
+    .panel-left{width:auto !important;max-width:none;min-width:0;flex:0 0 42%}
+    .divider{display:none}
+    .panel-preview{min-height:280px}
+    .task-body{grid-template-columns:1fr}
+    .task-history{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:6px}
+    .hist{max-height:70px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="topline">
+    <div class="brand"><span class="logo"></span>实验控制室 <span class="badge" style="font-weight:500">v2</span></div>
+    <span id="badge" class="badge"><span class="dot"></span><span id="badgeText">连接中…</span></span>
+    <div class="runmeta">
+      <span>run <b id="runName">—</b></span>
+      <span class="chip">容器 <b id="containerName">—</b></span>
+      <span class="chip">世界 <b id="worldSource" class="dir">—</b></span>
+      <span class="chip">端口 <b id="port">—</b></span>
+      <span class="chip">uptime <b id="uptime">—</b></span>
+    </div>
+    <div id="sse" class="sse"><span class="dot"></span><span id="sseText">SSE 连接中</span></div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric"><div class="k">Step (max)</div><div class="v accent" id="mStep">—</div></div>
+    <div class="metric"><div class="k">Total steps</div><div class="v" id="mStepTotal">—</div></div>
+    <div class="metric"><div class="k">Cost</div><div class="v" id="mCost">—</div></div>
+    <div class="metric"><div class="k">Tokens</div><div class="v" id="mTokens">—</div></div>
+    <div class="metric"><div class="k">Invalid</div><div class="v bad" id="mInvalid">—</div></div>
+    <div class="metric"><div class="k">Actions</div><div class="v" id="mActions">—</div></div>
+    <div class="metric"><div class="k">世界文件</div><div class="v" id="mFiles">—</div></div>
+    <div class="metric"><div class="k">版本记录</div><div class="v warn" id="mVersions">—</div></div>
+    <div class="metric"><div class="k">预览入口</div><div class="v small" id="mEntry">—</div></div>
+    <div class="metric"><div class="k">最后同步</div><div class="v small" id="mSync">—</div></div>
+  </div>
+
+  <div id="agents" class="agents"></div>
+</header>
+
+<div class="main" id="main">
+  <section class="panel panel-left" id="panelLeft">
+    <div class="panel-hd">
+      <span class="title">最新事件</span>
+      <span id="evCount" class="hint" style="margin-left:0">—</span>
+      <div class="hint">
+        <span id="taskUpdatesInfo"></span>
+        <label><input type="checkbox" id="showAll"> 含过程事件（step/context）</label>
+      </div>
+    </div>
+    <div class="events" id="events"><div class="empty">等待事件…</div></div>
+  </section>
+
+  <div class="divider" id="divider" role="separator" aria-orientation="vertical" aria-label="拖动调整左右宽度" tabindex="0" title="拖动调整左右宽度 · 双击复位 44%">
+    <span class="grip"></span>
+  </div>
+
+  <section class="panel panel-preview" id="panelPreview">
+    <div class="panel-hd">
+      <span class="title">在线试玩</span>
+      <span id="offlineNote" class="offline-chip" hidden>OFFLINE · 缓存</span>
+      <span class="hint"><span class="ell" id="previewHint">—</span></span>
+      <span class="hint" style="margin-left:0"><span class="ell" id="frameLoadsInfo">iframe 未加载</span></span>
+    </div>
+    <div class="toolbar">
+      <div class="path"><span class="label">入口 </span><span id="entryPath">—</span></div>
+      <span class="syncinfo" title="服务端最后一次同步世界的时间（只更新状态，不自动刷新 iframe）">同步 <b id="syncAt">—</b></span>
+      <span class="syncinfo" title="世界内容 sha256（16 位缩写）">hash <b id="worldHash">—</b></span>
+      <button id="btnReload" class="btn" type="button" title="重新拉取世界 + 用 cache-bust 重新加载 iframe">刷新当前版本</button>
+      <div class="seg" id="viewModes">
+        <button id="btnFit" class="segbtn" type="button" title="按世界内容宽度铺满预览面板（纵向可滚动）">适应宽度</button>
+        <button id="btnActual" class="segbtn" type="button" title="1:1 视口铺满面板">100%</button>
+      </div>
+      <label class="zoombox" title="缩放预览内容（选中后切到 100% 视口模式）">缩放
+        <select id="zoomSel">
+          <option value="0.75">75%</option>
+          <option value="1" selected>100%</option>
+          <option value="1.25">125%</option>
+        </select>
+      </label>
+      <button id="btnFs" class="btn" type="button" title="预览面板全屏（Esc 退出）">全屏</button>
+    </div>
+    <div class="preview-wrap">
+      <div class="frame-viewport" id="frameViewport">
+        <div class="frame-stage" id="frameStage">
+          <iframe id="frame" title="世界预览" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>
+        </div>
+      </div>
+      <div id="pendingHint" class="pending-chip"></div>
+      <div id="pmsg" class="pmsg"></div>
+      <span id="frameInfo" class="frame-info"></span>
+      <div id="overlay" class="overlay"><b>世界预览未就绪</b><span id="overlayText">等待服务端第一次同步…</span></div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="task-hd">
+    <span class="task-title">任务编辑</span>
+    <span id="taskSource" class="task-badge">读取中…</span>
+    <span id="taskWarn" class="task-warn" hidden></span>
+    <span class="task-meta" id="taskMetaTop"></span>
+    <span class="spacer"></span>
+    <span id="taskStatus" class="task-status"></span>
+    <button id="btnTaskReload" class="btn small" type="button" title="重新 GET /api/task，丢弃当前未提交编辑">重新读取</button>
+    <button id="btnTaskSubmit" class="btn primary" type="button" title="POST /api/command：原子覆盖写任务文件（sha256 校验）">提交为新任务</button>
+  </div>
+  <div class="task-body">
+    <div class="task-editor">
+      <textarea id="taskText" spellcheck="false" placeholder="任务文本（会预填 --task-file 指向文件的完整内容）…"></textarea>
+      <div class="task-foot">
+        <span><b id="taskCount">字符 —</b></span>
+        <span id="taskSha">sha256 —</span>
+        <span id="taskMtime">最后更新 —</span>
+        <span id="taskPath">文件 —</span>
+      </div>
+    </div>
+    <div class="task-history">
+      <div class="th-hd">命令历史 <span id="histCount"></span><span class="tip">点击回填到编辑框</span></div>
+      <div class="hist" id="history"><div class="empty" style="padding:6px">还没有命令历史</div></div>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  var PROCESS = { step_start:1, step_end:1, context_state:1 };
+  var MAX_FEED = 500;
+  // 截图模式：?shot=1 时不用 SSE（headless 截图遇到长连接会一直等 page idle），改用 1s 轮询
+  var SHOT_MODE = /[?&]shot=1(&|$)/.test(location.search);
+
+  var LS = {
+    split: 'control-room.splitRatio',
+    view: 'control-room.viewMode',
+    zoom: 'control-room.zoom'
+  };
+  var DEFAULT_SPLIT = 0.44;
+
+  // 验收口径：iframe 真实加载次数。没有自动刷新时，页面首次加载完成后应恒为 1。
+  window.__reloads = 0;
+  window.__frameLoads = [];
+
+  var state = {
+    status: null,
+    feed: [],
+    showAll: false,
+    appliedSrc: '',
+    loadedHash: null,
+    loadedEntry: null,
+    pendingHash: null,
+    sseOk: false,
+    hasFrameSrc: false,
+    frameLoads: 0,
+    splitRatio: DEFAULT_SPLIT,
+    viewMode: 'fit',
+    zoom: 1,
+    fitScale: 1,
+    appliedScale: 1,
+    fullscreen: false,
+    task: null,
+    taskDirty: false,
+    taskSaving: false,
+    histSig: '',
+    layoutRaf: 0,
+    dragging: false,
+    fitRaf: 0
+  };
+
+  function fmtTime(ts){
+    if(!ts) return '—';
+    var d = new Date(ts);
+    if(isNaN(d.getTime())) return '—';
+    return d.toLocaleTimeString('zh-CN', { hour12:false });
+  }
+  function fmtStamp(ts){
+    if(!ts) return '—';
+    var d = new Date(ts);
+    if(isNaN(d.getTime())) return '—';
+    return d.toLocaleString('zh-CN', { hour12:false });
+  }
+  function fmtNum(n){
+    if(n == null || isNaN(n)) return '—';
+    n = Number(n);
+    if(n >= 1e9) return (n/1e9).toFixed(2) + 'B';
+    if(n >= 1e6) return (n/1e6).toFixed(2) + 'M';
+    if(n >= 1e3) return (n/1e3).toFixed(1) + 'k';
+    return String(Math.round(n));
+  }
+  function fmtCost(n){
+    n = Number(n || 0);
+    return '$' + n.toFixed(n >= 0.01 ? 4 : 6);
+  }
+  function fmtDur(sec){
+    if(sec == null || isNaN(sec)) return '—';
+    sec = Math.max(0, Math.round(sec));
+    var h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = sec%60;
+    function p(x){ return (x<10?'0':'') + x; }
+    if(h) return h + 'h ' + p(m) + 'm';
+    if(m) return m + 'm ' + p(s) + 's';
+    return s + 's';
+  }
+  function shortHash(h){ return h ? String(h).slice(0,12) + '…' : '—'; }
+  function clamp(v, lo, hi){ return Math.min(hi, Math.max(lo, v)); }
+
+  /* ================================ 分隔条 ================================ */
+  function setSplit(ratio, save){
+    ratio = clamp(Number(ratio) || DEFAULT_SPLIT, 0.12, 0.86);
+    state.splitRatio = ratio;
+    $('panelLeft').style.width = (ratio * 100).toFixed(3) + '%';
+    if(save){ try{ localStorage.setItem(LS.split, ratio.toFixed(4)); }catch(e){} }
+    scheduleLayout();
+  }
+  function loadSplitPref(){
+    var r = NaN;
+    try{ r = parseFloat(localStorage.getItem(LS.split) || ''); }catch(e){}
+    state.splitRatio = isFinite(r) ? clamp(r, 0.12, 0.86) : DEFAULT_SPLIT;
+    setSplit(state.splitRatio, false);
+  }
+  function initDivider(){
+    var d = $('divider'), main = $('main');
+    function ratioAt(clientX){
+      var rect = main.getBoundingClientRect();
+      if(!rect.width) return state.splitRatio;
+      return clamp((clientX - rect.left) / rect.width, 0.12, 0.86);
+    }
+    function onMove(e){
+      if(!state.dragging) return;
+      setSplit(ratioAt(e.clientX), false);
+      if(e.cancelable) e.preventDefault();
+    }
+    function endDrag(e){
+      if(!state.dragging) return;
+      state.dragging = false;
+      d.classList.remove('active');
+      document.body.classList.remove('resizing');
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', endDrag, true);
+      window.removeEventListener('pointercancel', endDrag, true);
+      try{ if(e && e.pointerId != null && d.hasPointerCapture && d.hasPointerCapture(e.pointerId)) d.releasePointerCapture(e.pointerId); }catch(err){}
+      setSplit(state.splitRatio, true); // 拖动结束才落 localStorage
+    }
+    d.addEventListener('pointerdown', function(e){
+      if(e.button != null && e.button !== 0) return;
+      state.dragging = true;
+      d.classList.add('active');
+      document.body.classList.add('resizing');
+      try{ d.setPointerCapture(e.pointerId); }catch(err){}
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', endDrag, true);
+      window.addEventListener('pointercancel', endDrag, true);
+      e.preventDefault();
+    });
+    d.addEventListener('dblclick', function(){ setSplit(DEFAULT_SPLIT, true); });
+    d.addEventListener('keydown', function(e){
+      if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      setSplit(state.splitRatio + (e.key === 'ArrowLeft' ? -0.02 : 0.02), true);
+    });
+    window.addEventListener('resize', scheduleLayout);
+    if(window.ResizeObserver){
+      try{ new ResizeObserver(function(){ scheduleLayout(); }).observe($('frameViewport')); }catch(err){}
+    }
+  }
+
+  /* ================================ 预览 iframe ================================ */
+  function frameTarget(entry, hash, bust){
+    var enc = String(entry).split('/').map(encodeURIComponent).join('/');
+    var q = '?v=' + encodeURIComponent(String(hash || '').slice(0, 16));
+    if(bust) q += '&t=' + Date.now();
+    return '/preview/' + enc + q;
+  }
+  function loadFrame(src){
+    state.hasFrameSrc = true;
+    state.appliedSrc = src;
+    $('overlay').classList.remove('show');
+    $('frame').src = src;
+  }
+  // 量世界内容的实际横向跨度（同源可读）。返回 0 表示还没法量。
+  function measureContentSpan(){
+    var doc = null;
+    try{ doc = $('frame').contentDocument; }catch(e){ return 0; }
+    if(!doc || !doc.body) return 0;
+    try{
+      var minX = Infinity, maxX = -Infinity;
+      var kids = doc.body.children;
+      for(var i = 0; i < kids.length; i += 1){
+        var el = kids[i];
+        var tag = (el.tagName || '').toLowerCase();
+        if(tag === 'script' || tag === 'style' || tag === 'link' || tag === 'meta' || tag === 'noscript' || tag === 'template') continue;
+        var r = el.getBoundingClientRect();
+        if(!r || r.width < 2 || r.height < 2) continue;
+        if(r.left < minX) minX = r.left;
+        if(r.right > maxX) maxX = r.right;
+      }
+      var de = doc.documentElement;
+      if(de && de.scrollWidth > de.clientWidth + 2) maxX = Math.max(maxX, de.scrollWidth);
+      if(!isFinite(minX) || !isFinite(maxX)) return 0;
+      return Math.max(1, maxX - minX);
+    }catch(e){ return 0; }
+  }
+  // 100%/缩放模式：iframe 视口 = 面板/缩放，铺满面板；适应宽度：按世界内容宽度铺满，纵向可滚动。
+  function applyRawLayout(scale, iw, ih){
+    var f = $('frame'), stage = $('frameStage');
+    var vp = $('frameViewport');
+    f.style.width = Math.max(1, Math.round(iw)) + 'px';
+    f.style.height = Math.max(1, Math.round(ih)) + 'px';
+    f.style.transform = 'scale(' + scale + ')';
+    f.style.transformOrigin = 'top left';
+    stage.style.width = Math.round(iw * scale) + 'px';
+    stage.style.height = Math.round(ih * scale) + 'px';
+    state.appliedScale = scale;
+    var info = '世界视口 ' + Math.round(iw) + '×' + Math.round(ih) + ' · 显示缩放 ' + Math.round(scale * 100) + '%' +
+      (state.viewMode === 'fit' ? ' · 可上下滚动' : '');
+    $('frameInfo').textContent = info;
+    $('frameInfo').title = info;
+    $('frameViewport').style.overflow = (stage.offsetHeight > vp.clientHeight + 1 || stage.offsetWidth > vp.clientWidth + 1) ? 'auto' : 'hidden';
+  }
+  function applyFrameLayout(){
+    var vp = $('frameViewport');
+    var vw = vp.clientWidth, vh = vp.clientHeight;
+    if(vw < 20 || vh < 20) return;
+    if(state.viewMode !== 'fit'){
+      var z = state.zoom || 1;
+      state.fitScale = z;
+      applyRawLayout(z, vw / z, vh / z);
+      return;
+    }
+    // 适应宽度：先按 1:1 视口量一次世界内容的横向跨度，再按宽度铺满；高度保持面板高（纵向滚动，不压扁）
+    applyRawLayout(1, vw, vh);
+    if(state.fitRaf) cancelAnimationFrame(state.fitRaf);
+    state.fitRaf = requestAnimationFrame(function(){
+      state.fitRaf = 0;
+      var vp2 = $('frameViewport');
+      var vw2 = vp2.clientWidth, vh2 = vp2.clientHeight;
+      if(vw2 < 20 || vh2 < 20) return;
+      var span = measureContentSpan();
+      var scale = 1;
+      var iw = vw2;
+      if(state.hasFrameSrc && span > 40){
+        iw = span;
+        scale = clamp(vw2 / span, 0.2, 4);
+      }
+      state.fitScale = scale;
+      applyRawLayout(scale, iw, vh2);
+      window.__crFit = { span: span, scale: scale, iw: iw, ih: vh2, at: Date.now() };
+    });
+  }
+  function scheduleLayout(){
+    if(state.layoutRaf) return;
+    state.layoutRaf = requestAnimationFrame(function(){
+      state.layoutRaf = 0;
+      applyFrameLayout();
+    });
+  }
+  function setViewMode(mode){
+    state.viewMode = (mode === 'fit') ? 'fit' : 'actual';
+    try{ localStorage.setItem(LS.view, state.viewMode); }catch(e){}
+    $('btnFit').classList.toggle('active', state.viewMode === 'fit');
+    $('btnActual').classList.toggle('active', state.viewMode !== 'fit');
+    scheduleLayout();
+  }
+  function setZoom(z){
+    state.zoom = clamp(Number(z) || 1, 0.25, 4);
+    try{ localStorage.setItem(LS.zoom, String(state.zoom)); }catch(e){}
+    $('zoomSel').value = String(state.zoom);
+    setViewMode('actual');
+  }
+  function toggleFullscreen(){
+    state.fullscreen = !state.fullscreen;
+    $('panelPreview').classList.toggle('fs', state.fullscreen);
+    $('btnFs').textContent = state.fullscreen ? '退出全屏' : '全屏';
+    $('btnFs').classList.toggle('primary', state.fullscreen);
+    $('btnFs').title = state.fullscreen ? '退出全屏（Esc）' : '预览面板全屏（Esc 退出）';
+    setTimeout(scheduleLayout, 20);
+    setTimeout(scheduleLayout, 220);
+  }
+  function setPreviewMsg(text, cls){
+    var el = $('pmsg');
+    el.textContent = text || '';
+    el.className = 'pmsg' + (cls ? ' ' + cls : '') + (text ? ' show' : '');
+    el.title = text || '';
+    if(state.pmsgTimer) clearTimeout(state.pmsgTimer);
+    if(text) state.pmsgTimer = setTimeout(function(){ el.textContent = ''; el.className = 'pmsg'; }, 12000);
+  }
+  function setPendingHint(text){
+    var el = $('pendingHint');
+    el.textContent = text || '';
+    el.className = 'pending-chip' + (text ? ' show' : '');
+    el.title = text || '';
+  }
+
+  function applyPreview(s){
+    var w = s.world || {}, p = s.preview || {};
+    var entry = p.entry || w.entry || null;
+    var hash = w.hash || null;
+    $('entryPath').textContent = entry || '（世界内没有 index.html）';
+    $('syncAt').textContent = w.syncedAt ? fmtTime(w.syncedAt) : '—';
+    $('syncAt').title = w.syncedAt ? ('上次世界同步：' + fmtStamp(w.syncedAt) + '（只更新状态，不自动刷新 iframe）') : '';
+    $('worldHash').textContent = hash ? String(hash).slice(0, 16) + '…' : '—';
+    $('worldHash').title = hash || '';
+    $('worldSource').textContent = w.source === 'dir' ? 'dir' : (w.source === 'container' ? 'container' : '—');
+    $('worldSource').className = 'dir';
+    var syncSec = Math.round(((s.server && s.server.syncMs) || 10000) / 1000);
+    $('previewHint').textContent = (w.source === 'dir' ? 'dir 世界' : (w.source === 'container' ? '容器世界' : '世界')) +
+      ' · ' + (w.files || 0) + ' 文件 · ' + syncSec + 's 同步 · iframe 不自动刷新';
+    $('previewHint').title = '世界来源 ' + (w.source || '?') + (w.dir ? ('：' + w.dir) : '') +
+      ' · 服务端每 ' + syncSec + 's 同步一次世界缓存（只更新状态，不会自动刷新 iframe；手动点「刷新当前版本」才会 reload）';
+    if(!entry){
+      $('overlay').classList.add('show');
+      $('overlayText').textContent = w.error ? ('世界同步失败：' + w.error) : '世界内没有找到 index.html / 发布/index.html / 游戏/index.html';
+      return;
+    }
+    if(!state.appliedSrc){
+      // 只加载「第一次」：之后 hash 变化也只提示，绝不自动 reload iframe
+      state.loadedEntry = entry;
+      state.loadedHash = hash;
+      loadFrame(frameTarget(entry, hash));
+      setPendingHint('');
+      scheduleLayout();
+    }else if(hash && hash !== state.loadedHash){
+      state.pendingHash = hash;
+      setPendingHint('世界已更新（' + shortHash(hash) + '）· 点「刷新当前版本」应用');
+    }else if(!hash || hash === state.loadedHash){
+      state.pendingHash = null;
+      setPendingHint('');
+    }
+  }
+
+  function refreshNow(){
+    var btn = $('btnReload');
+    if(btn.disabled) return;
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '刷新中…';
+    fetch('/api/refresh', { method:'POST', cache:'no-store' }).then(function(r){ return r.json(); }).then(function(j){
+      if(!j || !j.ok) throw new Error((j && j.error) || '同步失败');
+      var s = j.status || state.status || {};
+      var entry = (s.preview && s.preview.entry) || j.entry || (s.world && s.world.entry) || state.loadedEntry;
+      var hash = j.hash || (s.world && s.world.hash) || null;
+      if(!entry) throw new Error('世界内没有入口文件');
+      state.pendingHash = null;
+      setPendingHint('');
+      state.loadedEntry = entry;
+      state.loadedHash = hash;
+      var src = frameTarget(entry, hash, true);
+      loadFrame(src);              // 手动刷新：重新拉世界 + cache-bust reload
+      if(j.status) applyStatus(j.status);
+      scheduleLayout();
+      setPreviewMsg('已重新拉取世界并刷新 iframe · hash ' + shortHash(hash), '');
+    }).catch(function(err){
+      setPreviewMsg('刷新失败：' + err.message, 'bad');
+    }).finally(function(){
+      btn.disabled = false;
+      btn.textContent = old;
+    });
+  }
+
+  /* ================================ 事件流 ================================ */
+  function ingest(list, reset){
+    if(reset) state.feed = [];
+    if(list && list.length){
+      for(var i = 0; i < list.length; i += 1) state.feed.push(list[i]);
+      var seen = {}, out = [];
+      for(var j = state.feed.length - 1; j >= 0; j -= 1){
+        var e = state.feed[j];
+        var key = (e.seq != null) ? ('s' + e.seq) : ('t' + e.ts + '|' + e.type + '|' + e.agent);
+        if(seen[key]) continue;
+        seen[key] = 1;
+        out.push(e);
+        if(out.length >= MAX_FEED) break;
+      }
+      state.feed = out.reverse();
+    }
+    renderEvents();
+  }
+  function eventClass(e){
+    if(e.type === 'task_updated' || e.type === 'task_update_delivered') return 'ev task';
+    if(e.type === 'run_start' || e.type === 'run_end' || e.type === 'agent_start' || e.type === 'agent_done') return 'ev run';
+    if(e.ok === false) return 'ev bad';
+    return 'ev';
+  }
+  function renderEvents(){
+    var box = $('events');
+    var list = state.feed.filter(function(e){ return state.showAll || !PROCESS[e.type]; });
+    list = list.slice(-30).reverse();
+    $('evCount').textContent = '共 ' + (state.status ? state.status.events.count : 0) + ' 条事件 · 显示 ' + list.length;
+    if(!list.length){
+      box.innerHTML = '<div class="empty">暂无事件（世界还没开始动？）</div>';
+      return;
+    }
+    var frag = document.createDocumentFragment();
+    list.forEach(function(e){
+      var row = document.createElement('div');
+      row.className = eventClass(e);
+      var t = document.createElement('div'); t.className = 't'; t.textContent = fmtTime(e.ts);
+      var a = document.createElement('div'); a.className = 'a'; a.textContent = e.action || e.type;
+      var ag = document.createElement('div'); ag.className = 'ag'; ag.textContent = e.agent || '—';
+      var ok = document.createElement('div'); ok.className = 'ok ' + (e.ok === true ? 'y' : (e.ok === false ? 'n' : 'u'));
+      ok.textContent = e.ok === true ? '✓' : (e.ok === false ? '✗' : '·');
+      var sm = document.createElement('div'); sm.className = 's'; sm.textContent = e.summary || '';
+      row.title = (e.ts || '') + '  ' + (e.action || e.type) + (e.agent ? ' · ' + e.agent : '') + '\n' + (e.summary || '');
+      row.appendChild(t); row.appendChild(a); row.appendChild(ag); row.appendChild(ok); row.appendChild(sm);
+      frag.appendChild(row);
+    });
+    box.innerHTML = '';
+    box.appendChild(frag);
+  }
+
+  /* ================================ 任务编辑器 ================================ */
+  function setTaskMsg(text, cls){
+    var el = $('taskStatus');
+    el.textContent = text || '';
+    el.className = 'task-status' + (cls ? ' ' + cls : '');
+    el.title = text || '';
+    if(state.taskMsgTimer) clearTimeout(state.taskMsgTimer);
+    if(text) state.taskMsgTimer = setTimeout(function(){ el.textContent = ''; el.className = 'task-status'; }, 15000);
+  }
+  function renderTaskMeta(){
+    var t = state.task || {};
+    var ta = $('taskText');
+    var val = ta.value || '';
+    var dirty = t.text != null && val !== t.text;
+    state.taskDirty = dirty;
+    $('taskCount').textContent = '字符 ' + val.length + (dirty ? '（已编辑，未提交）' : (t.chars != null ? '（与当前任务一致）' : ''));
+    $('taskSha').textContent = t.sha256 ? ('sha256 ' + String(t.sha256).slice(0, 12) + '…') : 'sha256 —';
+    $('taskSha').title = t.sha256 || '';
+    $('taskMtime').textContent = t.mtime ? ('最后更新 ' + fmtStamp(t.mtime)) : (t.source === 'run-config' ? '最后更新 —（run config 只读参考）' : '最后更新 —');
+    $('taskPath').textContent = '文件 ' + (t.path || '—');
+    $('taskPath').title = t.path || '';
+    $('taskMetaTop').textContent = (t.chars != null ? (t.chars + ' 字符 · ') : '') + (t.sha256 ? ('sha ' + String(t.sha256).slice(0, 10) + '…') : '');
+    var src = $('taskSource');
+    if(t.source === 'task-file'){
+      src.textContent = '来源 task-file';
+      src.className = 'task-badge ok';
+    }else if(t.source === 'run-config'){
+      src.textContent = '来源 run-config（只读参考）';
+      src.className = 'task-badge warn';
+    }else{
+      src.textContent = '来源 无（提交会新建文件）';
+      src.className = 'task-badge';
+    }
+    var warn = $('taskWarn');
+    if(!t.hotUpdate){
+      warn.hidden = false;
+      warn.textContent = '⚠ ' + (t.warning || '当前 run 未启用热更新，提交只写文件、不会注入');
+      warn.title = 'run config.json 里没有 taskFile 字段 → runner 不是用 --task-file 启动的；提交只会覆盖磁盘上的任务文件，不会注入正在跑的住户。';
+    }else{
+      warn.hidden = true;
+    }
+    $('btnTaskSubmit').disabled = state.taskSaving || !val.trim();
+  }
+  function renderTask(t, force){
+    state.task = t || {};
+    if(force) $('taskText').value = state.task.text || '';
+    renderTaskMeta();
+  }
+  function refreshTask(force, silent){
+    return fetch('/api/task', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(t){
+      if(!t || t.ok === false) throw new Error((t && t.error) || '读取任务失败');
+      renderTask(t, !!force);
+      if(!silent){
+        setTaskMsg('已读取任务：' + (t.source === 'task-file' ? '任务文件' : (t.source === 'run-config' ? 'run config（只读参考）' : '无来源')) +
+          ' · ' + t.chars + ' 字符 · sha ' + String(t.sha256 || '').slice(0, 12) + '…', 'ok');
+      }
+      return t;
+    }).catch(function(err){
+      setTaskMsg('读取任务失败：' + err.message, 'bad');
+    });
+  }
+  function submitTask(){
+    if(state.taskSaving) return;
+    var text = $('taskText').value;
+    if(!text.trim()){ setTaskMsg('任务文本不能为空', 'bad'); return; }
+    state.taskSaving = true;
+    $('btnTaskSubmit').disabled = true;
+    var before = state.task && state.task.sha256;
+    setTaskMsg('写入中（原子写 + sha256）…');
+    fetch('/api/command', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ text: text })
+    }).then(function(r){ return r.json(); }).then(function(j){
+      if(!j || !j.ok) throw new Error((j && j.error) || '写入失败');
+      var change = (before && j.sha256 && before !== j.sha256)
+        ? ('sha 已变化 ' + String(before).slice(0, 10) + '… → ' + String(j.sha256).slice(0, 10) + '…')
+        : ('sha ' + String(j.sha256).slice(0, 12) + '…');
+      setTaskMsg('已写入任务文件 · ' + j.chars + ' 字符 · ' + change + ' · ' + fmtTime(j.at) +
+        (j.hotUpdate ? '' : ' · 仅写文件（未启用热更新）'), 'ok');
+      if(j.task) renderTask(j.task, true);
+      else refreshTask(true, true);
+      loadHistory();
+    }).catch(function(err){
+      setTaskMsg('提交失败：' + err.message, 'bad');
+    }).finally(function(){
+      state.taskSaving = false;
+      renderTaskMeta();
+    });
+  }
+  function renderHistory(cmds){
+    cmds = cmds || [];
+    state.histSig = JSON.stringify(cmds.map(function(c){ return (c.at || '') + '|' + (c.sha256 || ''); }));
+    var box = $('history');
+    $('histCount').textContent = cmds.length ? '(' + cmds.length + ')' : '';
+    if(!cmds.length){
+      box.innerHTML = '<div class="empty" style="padding:6px">还没有命令历史</div>';
+      return;
+    }
+    box.innerHTML = '';
+    cmds.forEach(function(c){
+      var row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'hrow';
+      row.title = '点击回填到任务编辑框（不会自动提交）\n' + (c.at || '') + ' · ' + (c.chars || 0) + ' 字符\nsha256=' + (c.sha256 || '') + '\n' + String(c.text || '').slice(0, 500);
+      var t = document.createElement('span'); t.className = 'ht'; t.textContent = fmtTime(c.at) + ' · ' + (c.chars || 0) + '字';
+      var x = document.createElement('span'); x.className = 'hx'; x.textContent = String(c.text || '').replace(/\s+/g, ' ').slice(0, 160);
+      row.appendChild(t); row.appendChild(x);
+      row.addEventListener('click', function(){
+        $('taskText').value = c.text || '';
+        renderTaskMeta();
+        setTaskMsg('已回填 ' + fmtTime(c.at) + ' 的历史任务（' + (c.chars || 0) + ' 字符，未提交）', 'ok');
+        $('taskText').focus();
+      });
+      box.appendChild(row);
+    });
+  }
+  function loadHistory(){
+    return fetch('/api/commands?limit=20', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(j){
+      if(j && j.commands) renderHistory(j.commands);
+    }).catch(function(){});
+  }
+
+  /* ================================ 状态渲染 ================================ */
+  function applyStatus(s){
+    if(!s || !s.ok) return;
+    state.status = s;
+    var run = s.run || {}, c = s.container || {}, w = s.world || {}, ev = s.events || {}, sw = s.server || {};
+
+    $('runName').textContent = run.name || '—';
+    $('containerName').textContent = c.name || '—';
+    $('port').textContent = sw.port != null ? (sw.bind + ':' + sw.port) : '—';
+    $('uptime').textContent = fmtDur(run.elapsedSec);
+
+    var badge = $('badge');
+    if(s.online){
+      badge.className = 'badge online';
+      $('badgeText').textContent = 'ONLINE';
+    }else{
+      badge.className = 'badge offline';
+      $('badgeText').textContent = 'OFFLINE' + (s.offlineReason ? ' · ' + s.offlineReason : '');
+    }
+    $('offlineNote').hidden = !(!s.online && !!(w.files));
+
+    $('mStep').textContent = s.step != null ? String(s.step) : '—';
+    $('mStepTotal').textContent = s.steps ? String(s.steps.total) : '—';
+    $('mCost').textContent = fmtCost(s.costUsd);
+    $('mTokens').textContent = fmtNum(s.tokens);
+    $('mInvalid').textContent = s.invalid != null ? String(s.invalid) : '—';
+    $('mActions').textContent = s.actions != null ? String(s.actions) : '—';
+    $('mFiles').textContent = w.files != null ? String(w.files) : '—';
+    $('mVersions').textContent = w.versions != null ? String(w.versions) : '—';
+    $('mEntry').textContent = w.entry || '—';
+    $('mSync').textContent = w.syncedAt ? fmtTime(w.syncedAt) : '—';
+    $('mSync').title = w.syncedAt ? fmtStamp(w.syncedAt) : '';
+
+    /* agents */
+    var ag = $('agents');
+    ag.innerHTML = '';
+    (s.agents || []).forEach(function(a){
+      var d = document.createElement('div');
+      d.className = 'agent' + (a.done ? ' done' : '');
+      d.title = (a.model || '') + ' · tokens ' + (a.tokens || 0);
+      var n = document.createElement('b'); n.textContent = a.name;
+      var st = document.createElement('span'); st.className = 'st'; st.textContent = a.steps + ' 步';
+      var tk = document.createElement('span'); tk.textContent = fmtNum(a.tokens) + ' tok';
+      d.appendChild(n); d.appendChild(st); d.appendChild(tk);
+      if(a.invalid){ var iv = document.createElement('span'); iv.className = 'inv'; iv.textContent = a.invalid + ' inv'; d.appendChild(iv); }
+      if(a.done){ var dn = document.createElement('span'); dn.textContent = 'done'; d.appendChild(dn); }
+      ag.appendChild(d);
+    });
+
+    $('taskUpdatesInfo').textContent = (ev.taskUpdates ? '任务更新 ' + ev.taskUpdates + ' 次' : '');
+
+    /* 用 status 里带的最新事件兜底（SSE 没连上时也能看到事件流） */
+    if(s.latestEvents && s.latestEvents.length){
+      ingest(s.latestEvents, state.feed.length === 0);
+    }
+
+    /* 命令历史：status 每 tick 都带最近 8 条，变了才重画（避免滚动条闪烁） */
+    if(s.commands){
+      var sig = JSON.stringify(s.commands.map(function(c){ return (c.at || '') + '|' + (c.sha256 || ''); }));
+      if(sig !== state.histSig) renderHistory(s.commands);
+    }
+
+    applyPreview(s);
+  }
+
+  /* ================================ SSE / 兜底轮询 ================================ */
+  function setSse(ok){
+    state.sseOk = ok;
+    $('sse').className = 'sse' + (ok ? ' ok' : '');
+    $('sseText').textContent = ok ? 'SSE 已连接' : 'SSE 断开，自动重连…';
+  }
+  function connect(){
+    try{
+      var es = new EventSource('/api/stream');
+      es.onopen = function(){ setSse(true); };
+      es.onerror = function(){ setSse(false); };
+      es.onmessage = function(m){
+        var obj;
+        try{ obj = JSON.parse(m.data); }catch(e){ return; }
+        if(obj.type === 'hello'){
+          applyStatus(obj.status);
+          ingest(obj.recentEvents || [], true);
+          setSse(true);
+        }else if(obj.type === 'tick'){
+          applyStatus(obj.status);
+          ingest(obj.events || [], !!obj.reset);
+        }
+      };
+    }catch(e){
+      setSse(false);
+    }
+  }
+  function pollOnce(){
+    fetch('/api/status', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(s){
+      applyStatus(s);
+    }).catch(function(){});
+    fetch('/api/events?limit=200', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(j){
+      if(j && j.events && j.events.length) ingest(j.events, state.feed.length === 0);
+    }).catch(function(){});
+  }
+
+  /* ================================ 启动 ================================ */
+  // 预览偏好（宽度记忆 / 视图模式 / 缩放）从 localStorage 恢复
+  loadSplitPref();
+  initDivider();
+  (function initPrefs(){
+    var m = 'actual', z = 1;
+    try{
+      var mv = localStorage.getItem(LS.view);
+      if(mv === 'fit' || mv === 'actual') m = mv;
+      var zv = parseFloat(localStorage.getItem(LS.zoom) || '');
+      if(isFinite(zv)) z = clamp(zv, 0.25, 4);
+    }catch(e){}
+    state.viewMode = m;
+    state.zoom = z;
+    $('btnFit').classList.toggle('active', m === 'fit');
+    $('btnActual').classList.toggle('active', m !== 'fit');
+    $('zoomSel').value = String(z);
+  })();
+
+  $('frame').addEventListener('load', function(){
+    if(!state.hasFrameSrc) return; // 忽略 iframe 创建时的 about:blank
+    state.frameLoads += 1;
+    window.__reloads = state.frameLoads;
+    window.__frameLoads.push(Date.now());
+    $('frameLoadsInfo').textContent = 'iframe 加载 ' + state.frameLoads + ' 次';
+    $('frameLoadsInfo').title = '手动刷新才会增加；服务端世界同步不会触发 iframe reload';
+    setTimeout(scheduleLayout, 60);
+  });
+
+  $('showAll').addEventListener('change', function(e){ state.showAll = e.target.checked; renderEvents(); });
+  $('btnReload').addEventListener('click', refreshNow);
+  $('btnFit').addEventListener('click', function(){ setViewMode('fit'); });
+  $('btnActual').addEventListener('click', function(){ setZoom(1); });
+  $('zoomSel').addEventListener('change', function(e){ setZoom(parseFloat(e.target.value)); });
+  $('btnFs').addEventListener('click', toggleFullscreen);
+  $('taskText').addEventListener('input', function(){
+    state.taskDirty = true;
+    renderTaskMeta();
+  });
+  $('btnTaskSubmit').addEventListener('click', submitTask);
+  $('btnTaskReload').addEventListener('click', function(){ refreshTask(true, false); });
+  $('taskText').addEventListener('keydown', function(e){
+    if((e.ctrlKey || e.metaKey) && e.key === 'Enter'){ e.preventDefault(); submitTask(); }
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' && state.fullscreen) toggleFullscreen();
+  });
+
+  // 调试/验收钩子
+  window.__crDebug = function(){
+    var f = $('frame'), vp = $('frameViewport'), stage = $('frameStage');
+    var fr = f.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+    var inner = null;
+    try{
+      var d = f.contentDocument;
+      if(d){
+        var s = d.getElementById('stage');
+        var app = d.getElementById('app');
+        inner = { title: d.title, stage: s ? { w: s.clientWidth, h: s.clientHeight } : null, app: app ? { w: app.clientWidth, h: app.clientHeight } : null };
+      }
+    }catch(e){ inner = { error: String(e) }; }
+    return {
+      reloads: window.__reloads,
+      frameLoads: window.__frameLoads.slice(),
+      viewMode: state.viewMode,
+      zoom: state.zoom,
+      fitScale: state.fitScale,
+      appliedScale: state.appliedScale,
+      fit: window.__crFit || null,
+      frameRect: { x: Math.round(fr.x), y: Math.round(fr.y), w: Math.round(fr.width), h: Math.round(fr.height) },
+      viewportRect: { x: Math.round(vr.x), y: Math.round(vr.y), w: Math.round(vr.width), h: Math.round(vr.height) },
+      viewportScroll: { scrollHeight: vp.scrollHeight, scrollTop: vp.scrollTop, offsetHeight: vp.offsetHeight },
+      stageRect: { w: stage.offsetWidth, h: stage.offsetHeight },
+      inner: inner,
+      splitRatio: state.splitRatio,
+      leftWidth: Math.round($('panelLeft').getBoundingClientRect().width),
+      panelWidth: Math.round($('panelPreview').getBoundingClientRect().width),
+      task: state.task ? { source: state.task.source, chars: state.task.chars, sha256: state.task.sha256, hotUpdate: state.task.hotUpdate } : null,
+      textareaChars: $('taskText').value.length,
+      textareaScroll: { clientHeight: $('taskText').clientHeight, scrollHeight: $('taskText').scrollHeight },
+      histRows: document.querySelectorAll('#history .hrow').length
+    };
+  };
+
+  // 初始渲染
+  pollOnce();
+  loadHistory();
+  refreshTask(true, true);
+  setTimeout(scheduleLayout, 50);
+  setTimeout(scheduleLayout, 400);
+
+  if(SHOT_MODE){
+    setSse(true);
+    $('sseText').textContent = '截图模式（1s 轮询）';
+    setInterval(pollOnce, 1000);
+  }else{
+    connect();
+    setInterval(function(){ if(!state.sseOk) pollOnce(); }, 3000);
+  }
+})();
+</script>
+</body>
+</html>

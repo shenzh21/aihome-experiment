@@ -369,6 +369,26 @@ node main.mjs --parallel --executor container --container aihome-demo `
 - 游戏包（含《像素兵团：小小指挥官》可玩入口、`art/` 31 个美术资产与像素资产实验室、离线发布包 tar.gz、30 条版本记录、发布素材与 3 张截图）：[`tiny-commander-aihome-run13.zip`](https://github.com/shenzh21/aihome-experiment/releases/download/v0.14.0-artline/tiny-commander-aihome-run13.zip)
 - Release 页面：[v0.14.0-artline](https://github.com/shenzh21/aihome-experiment/releases/tag/v0.14.0-artline)
 
+## 实验控制室（Experimental Control Room）
+
+一个宿主侧的零依赖 Node 服务，把实验变成**有对外接口的智能组织**：
+
+![实验控制室](control-room/screenshots/v2-dragged.png)
+
+- **实时看板**：step / cost / token / invalid / 各住户步数 / 世界文件数 / 版本记录条数，SSE 每秒推送
+- **在线试玩**：直接加载世界里当前可玩版本；左右面板可拖动、支持适应宽度 / 100% / 全屏 / 缩放；**手动刷新**（不自动刷新 iframe），显示同步时间与 world hash
+- **任务热更新**：底部编辑框显示**完整任务提示词**，修改后提交会原子写入 task 文件，由 runner 的 `--task-file` 在下一步注入给所有住户（含 `task_updated` 事件、压缩时钉住更新消息）
+- **只读模式**：实验结束后可用 `--world-dir` 直接预览本地世界快照，无需容器
+
+```powershell
+cd control-room
+node server.mjs --run ..\runner-v2\out-xhs4\run-20261130-110601 `
+  --world-dir ..\deliverables\_xhs4_final `
+  --task-file task.txt --port 8090 --bind 127.0.0.1
+```
+
+接口：`GET /api/status` · `GET /api/task` · `GET /api/stream`（SSE）· `GET /preview/<path>` · `POST /api/command` · `POST /api/refresh`。
+说明见 [`control-room/README.md`](control-room/README.md)。
 ## 许可
 
 MIT。日志与游戏产物来自实验，欢迎拿去玩、拆、改。
